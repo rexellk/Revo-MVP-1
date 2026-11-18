@@ -2,11 +2,11 @@ import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { TopBar } from '../../components/layout';
-import { CHECK_META } from '../../components/trust';
+import { CHECK_META, CredentialRow, MakeTags } from '../../components/trust';
 import { Banner, Button, Card, Divider, Icon, Label, NavyCard, Row } from '../../components/ui';
 import { SERVICES } from '../../data/mock';
 import { deleteListing, fetchMyRevivor } from '../../lib/verification';
-import { isVerified, ME_ID, priceText, ratingOf, REQUIRED_CHECKS, useStore } from '../../store';
+import { credentialRecord, credentialVerified, CREDENTIALS, isVerified, ME_ID, priceText, ratingOf, REQUIRED_CHECKS, useStore } from '../../store';
 import { colors, fonts, space } from '../../theme';
 
 export default function Dashboard() {
@@ -115,6 +115,33 @@ export default function Dashboard() {
           </Row>
           {!verified ? <Text style={styles.navySub}>Both checks are required before drivers can find you.</Text> : null}
         </NavyCard>
+
+        <Card style={{ gap: 4 }}>
+          <Label>Credentials drivers see</Label>
+          {CREDENTIALS.map((c) => {
+            const rec = credentialRecord(me, c);
+            // ASE comes from the main submission; the Michigan certification can be uploaded any time.
+            const canUpload = c === 'state' && !credentialVerified(me, c) && rec?.status !== 'in_review';
+            return (
+              <View key={c}>
+                <CredentialRow r={me} c={c} showDetail />
+                {canUpload ? (
+                  <Button
+                    title="Upload proof"
+                    variant="outline"
+                    icon="upload"
+                    small
+                    style={{ marginBottom: 6 }}
+                    onPress={() => router.push({ pathname: '/credential-upload', params: { kind: c } })}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
+          <Divider style={{ marginVertical: 6 }} />
+          <Text style={styles.sub}>Car makes you specialize in</Text>
+          <MakeTags makes={me.specialties} />
+        </Card>
 
         <Row gap={10}>
           <Stat value={String(me.confirmedJobs)} label="Confirmed jobs" />

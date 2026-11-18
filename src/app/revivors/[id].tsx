@@ -16,19 +16,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { track } from '../../analytics';
 import { StickyFooter } from '../../components/layout';
 import { ActionSheet } from '../../components/sheet';
-import { CHECK_META, NewBadge, ReviewItem, VerificationRow, VerifiedBadge, WorkPhotoTile } from '../../components/trust';
+import { CredentialRow, MakeTags, NewBadge, ReviewItem, VerifiedBadge, WorkPhotoTile } from '../../components/trust';
 import { Avatar, Banner, Body, Button, Card, Divider, Icon, Label, NavyGradient, Row } from '../../components/ui';
-import { SERVICES } from '../../data/mock';
-import { fmtLongDate, isVerified, missingChecks, priceText, ratingOf, sortChecks, useStore } from '../../store';
+import { DRIVER, SERVICES } from '../../data/mock';
+import { credentialRecord, CREDENTIALS, fmtLongDate, isVerified, priceText, ratingOf, useStore, type Credential } from '../../store';
 import { colors, fonts, radius, space } from '../../theme';
 
-type Section = 'verification' | 'intro' | 'about' | 'photos' | 'services' | 'reviews';
+type Section = 'credentials' | 'intro' | 'about' | 'photos' | 'services' | 'reviews';
 
 export default function TrustProfile() {
   const { id, preview } = useLocalSearchParams<{ id: string; preview?: string }>();
   const r = useStore((s) => s.revivors.find((x) => x.id === id));
   const allReviews = useStore((s) => s.reviews);
-  const startConversation = useStore((s) => s.startConversation);
+  const existingConv = useStore((s) => s.conversations.find((c) => c.revivorId === id && c.driverName === DRIVER.name));
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [videoOpen, setVideoOpen] = useState(false);
@@ -55,9 +55,7 @@ export default function TrustProfile() {
   const reviews = allReviews.filter((x) => x.revivorId === r.id);
   const { avg, count } = ratingOf(allReviews, r.id);
   const first = r.name.split(' ')[0];
-  // Only the two required checks (ID, ASE) are shown to drivers; phone is account info, not a badge.
-  const shown = sortChecks(r.verifications).filter((v) => v.status !== 'not_started' && v.type !== 'phone');
-  const pending = missingChecks(r);
+  const idVerified = r.verifications.some((v) => v.type === 'id' && v.status === 'verified');
   const contentWidth = Math.min(width, 560) - space.lg * 2 - space.lg * 2;
   const photoSize = (contentWidth - 16) / 3;
 
@@ -77,9 +75,19 @@ export default function TrustProfile() {
     });
   };
 
+  // First contact goes through the guided intake; after that, straight to the chat.
   const message = () => {
-    const cid = startConversation(r.id);
-    router.push(`/chat/${cid}`);
+    if (existingConv) router.push(`/chat/${existingConv.id}`);
+    else router.push({ pathname: '/intake/[revivorId]', params: { revivorId: r.id } });
+  };
+  // Verified credentials with a document open the credential viewer.
+  const openCredential = (c: Credential) => {
+    const rec = credentialRecord(r, c);
+    if (!rec || rec.status !== 'verified' || !rec.documentName) return undefined;
+    return () => {
+      track('credential_opened', { revivorId: r.id, doc: rec.documentName });
+      router.push({ pathname: '/credential', params: { revivorId: r.id, index: String(r.verifications.indexOf(rec)) } });
+    };
   };
 
   return (
@@ -128,33 +136,18 @@ export default function TrustProfile() {
           {isPreview ? <Banner icon="eye-outline" text="This is exactly what drivers see on your profile." /> : null}
           {reported ? <Banner icon="flag-checkered" text="Thanks. The REVO team reviews every report within 24 hours." /> : null}
 
-          {/* Verification: the core of MVP1 */}
-          <Card onLayout={(e) => setSectionY('verification', e)} style={{ gap: 4 }}>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <Label>Verification</Label>
-              <Text style={styles.levelTitle}>{verified ? 'ID + ASE VERIFIED' : 'NOT VERIFIED'}</Text>
-            </Row>
-            {shown.map((v, i) => (
-              <VerificationRow
-                key={`${v.type}-${i}`}
-                v={v}
-                onPress={
-                  v.type === 'ase' && v.documentName && v.status === 'verified'
-                    ? () => {
-                        track('credential_opened', { revivorId: r.id, doc: v.documentName });
-                        router.push({ pathname: '/credential', params: { revivorId: r.id, index: String(r.verifications.indexOf(v)) } });
-                      }
-                    : undefined
-                }
-              />
+          {/* Credentials: ASE and State, shown separately, each Verified or Unconfirmed */}
+          <Card onLayout={(e) => setSectionY('credentials', e)} style={{ gap: 4 }}>
+            <Label>Credentials</Label>
+            {CREDENTIALS.map((c) => (
+              <CredentialRow key={c} r={r} c={c} onPress={openCredential(c)} />
             ))}
-            {pending.length ? (
-              <Text style={styles.fine}>Not yet verified: {pending.map((t) => CHECK_META[t].title).join(', ')}. Hidden from drivers until both are verified.</Text>
-            ) : null}
             <Divider style={{ marginVertical: 8 }} />
             <Row gap={8}>
-              <Icon name="lock-outline" size={14} color={colors.muted} />
-              <Text style={[styles.fine, { flex: 1 }]}>Checked by the REVO team. {first} can’t edit these badges.</Text>
+              <Icon name={idVerified ? 'card-account-details-outline' : 'alert-circle-outline'} size={14} color={idVerified ? colors.ink : colors.brick} />
+              <Text style={[styles.fine, { flex: 1 }]}>
+                {idVerified ? 'Identity verified: government ID matched to a selfie.' : 'Identity not verified yet.'} Checked by the REVO team. {first} can’t edit these.
+              </Text>
             </Row>
           </Card>
 
@@ -180,6 +173,10 @@ export default function TrustProfile() {
           <Card onLayout={(e) => setSectionY('about', e)} style={{ gap: 10 }}>
             <Label>About {first}</Label>
             <Body>{r.bio}</Body>
+            <View style={{ gap: 8 }}>
+              <Text style={styles.subLabel}>SPECIALIZES IN</Text>
+              <MakeTags makes={r.specialties} highlight={DRIVER.make} />
+            </View>
             <Divider style={{ marginVertical: 4 }} />
             <Fact icon="map-marker-radius-outline" text={`Travels up to ${r.radiusMiles} mi around ${r.area}`} />
             {r.avgReplyMins ? <Fact icon="message-reply-text-outline" text={`Usually replies in about ${r.avgReplyMins} min`} /> : null}
@@ -214,7 +211,7 @@ export default function TrustProfile() {
                 </Row>
               </View>
             ))}
-            <Text style={styles.fine}>Listed by {first}. You agree on the final price in chat and pay {first} directly.</Text>
+            <Text style={styles.fine}>Light maintenance only. You agree on the final price in chat and pay {first} directly.</Text>
           </Card>
 
           <Card onLayout={(e) => setSectionY('reviews', e)}>
@@ -234,7 +231,7 @@ export default function TrustProfile() {
               <View style={styles.noReviews}>
                 <Icon name="star-plus-outline" size={22} color={colors.brick} />
                 <Text style={[styles.fine, { flex: 1, fontSize: 13 }]}>
-                  {first} is new to REVO, so there are no reviews yet. Check the verification and past work above.
+                  {first} is new to REVO, so there are no reviews yet. Check the credentials and past work above.
                 </Text>
               </View>
             )}
@@ -315,6 +312,7 @@ const styles = StyleSheet.create({
   videoSub: { fontFamily: fonts.medium, fontSize: 12.5, color: 'rgba(255,252,215,0.8)' },
   svc: { fontFamily: fonts.semibold, fontSize: 15, color: colors.ink },
   svcPrice: { fontFamily: fonts.extrabold, fontSize: 15, color: colors.ink },
+  subLabel: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1, color: colors.muted },
   noReviews: {
     flexDirection: 'row',
     gap: 10,

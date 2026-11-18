@@ -2,21 +2,12 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StickyFooter, TopBar } from '../../components/layout';
-import { isPdf, pickFile, pickMedia, showPhotoSourceSheetIOS, StepHeader, type PhotoSource } from '../../components/onboarding';
+import { ASE_CERTS, isPdf, pickFile, pickMedia, showPhotoSourceSheetIOS, STATE_CERTS, StepHeader, type PhotoSource } from '../../components/onboarding';
 import { ActionSheet } from '../../components/sheet';
 import { Banner, Button, Card, Icon, Label, Row, type IconName } from '../../components/ui';
-import { submitVerification } from '../../lib/verification';
+import { submitVerification, uploadCredential } from '../../lib/verification';
 import { ME_ID, useStore } from '../../store';
 import { colors, fonts, radius, space } from '../../theme';
-
-// ASE certifications that cover the services REVO offers. At least one is required to be listed.
-const ASE_CERTS = [
-  'ASE Certified: Maintenance & Light Repair (G1)',
-  'ASE Certified: Brakes (A5)',
-  'ASE Certified: Electrical Systems (A6)',
-  'ASE Certified: Engine Performance (A8)',
-  'ASE Master Technician',
-];
 
 export default function Evidence() {
   const submit = useStore((s) => s.submitEvidence);
@@ -28,6 +19,8 @@ export default function Evidence() {
   const [photos, setPhotos] = useState<string[]>([]);
   const [video, setVideo] = useState<string | null>(null);
   const [certSheet, setCertSheet] = useState(false);
+  const [stateCert, setStateCert] = useState<{ name: string; fileName: string; uri: string } | null>(null);
+  const [stateSheet, setStateSheet] = useState(false);
   // Where the next photo goes. Non-null opens the brand source sheet (Android and web; iOS uses the native one).
   const [photoFor, setPhotoFor] = useState<{ onPicked: (uri: string) => void; allowPdf: boolean } | null>(null);
 
@@ -46,6 +39,9 @@ export default function Evidence() {
   const askPhoto = (onPicked: (uri: string) => void, allowPdf = false) => {
     if (!showPhotoSourceSheetIOS((from) => pickInto(from, onPicked, allowPdf))) setPhotoFor({ onPicked, allowPdf });
   };
+
+  const addStateCert = (name: string) =>
+    askPhoto((uri) => setStateCert({ name, uri, fileName: `${name.replace(/[^A-Za-z0-9]+/g, '_')}.${isPdf(uri) ? 'pdf' : 'jpg'}` }), true);
 
   const addCert = (name: string) =>
     askPhoto((uri) => setCerts((cs) => [...cs, { name, uri, fileName: `${name.replace(/[^A-Za-z0-9]+/g, '_')}.${isPdf(uri) ? 'pdf' : 'jpg'}` }]), true);
@@ -83,6 +79,24 @@ export default function Evidence() {
           <Text style={styles.hint}>A photo or scan of the certificate. The name on it must match your ID.</Text>
         </Section>
 
+        <Section title="State certification (Michigan)" requirement="Optional · shows as Verified on your profile" icon="card-bulleted-outline">
+          {stateCert ? (
+            <Row gap={12} style={styles.fileRow}>
+              <Thumb uri={stateCert.uri} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.fileName}>{stateCert.name}</Text>
+                <Text style={styles.hint}>Uploaded · REVO will review</Text>
+              </View>
+              <Pressable onPress={() => setStateCert(null)} hitSlop={8} accessibilityLabel="Remove">
+                <Icon name="close" size={18} color={colors.muted} />
+              </Pressable>
+            </Row>
+          ) : (
+            <Button title="Add state certificate" variant="outline" icon="plus" small onPress={() => setStateSheet(true)} />
+          )}
+          <Text style={styles.hint}>Without it, drivers see your state certification as Unconfirmed. You can add it later from your Dashboard.</Text>
+        </Section>
+
         <Section title="Photos of your work" requirement="Required · at least 1" icon="image-multiple-outline">
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {photos.map((u, i) => (
@@ -115,7 +129,7 @@ export default function Evidence() {
           />
         </Section>
 
-        <Banner icon="lock-outline" tone="cream" text="Your ID and selfie are only seen by the REVO team. Drivers see your badge and can open the ASE certificates you upload here." />
+        <Banner icon="lock-outline" tone="cream" text="Your ID and selfie are only seen by the REVO team. Drivers see whether your ASE and state certifications are Verified." />
       </ScrollView>
       <StickyFooter>
         <Button
@@ -133,7 +147,14 @@ export default function Evidence() {
                 workPhotoUris: photos,
                 introVideoUri: video,
               });
-              submit({ idUploaded: true, aseCertificates: certs.map(({ name, fileName }) => ({ name, fileName })), workPhotos: photos, introVideo: !!video });
+              if (stateCert) await uploadCredential('state', stateCert.name, stateCert.uri);
+              submit({
+                idUploaded: true,
+                aseCertificates: certs.map(({ name, fileName }) => ({ name, fileName })),
+                stateCertificate: stateCert ? { name: stateCert.name, fileName: stateCert.fileName } : undefined,
+                workPhotos: photos,
+                introVideo: !!video,
+              });
               router.replace('/onboarding/submitted');
             } catch (e) {
               Alert.alert('Could not submit', e instanceof Error ? e.message : 'Check your connection and try again.');
@@ -150,6 +171,14 @@ export default function Evidence() {
         message="Which ASE certification is it?"
         onClose={() => setCertSheet(false)}
         options={ASE_CERTS.map((label) => ({ label, onPress: () => addCert(label) }))}
+      />
+
+      <ActionSheet
+        visible={stateSheet}
+        title="Add state certificate"
+        message="Which Michigan certification is it?"
+        onClose={() => setStateSheet(false)}
+        options={STATE_CERTS.map((label) => ({ label, onPress: () => addStateCert(label) }))}
       />
 
       <ActionSheet

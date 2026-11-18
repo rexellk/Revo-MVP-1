@@ -1,12 +1,15 @@
 import { create } from 'zustand';
 import { track } from './analytics';
-import { DRIVER, REVIEWS, REVIVORS, SEED_CONVERSATIONS, SEED_JOBS, SERVICES } from './data/mock';
-import type { MyRevivor, SubmissionStatus } from './lib/verification';
+import { DRIVER, INSPECTION_POINTS, MAKES as MAKE_NAMES, REVIEWS, REVIVORS, SEED_CONVERSATIONS, SEED_JOBS, SERVICES } from './data/mock';
+import type { MyRevivor, RemoteCheckStatus, SubmissionStatus } from './lib/verification';
 import type {
   Conversation,
+  Intake,
   Job,
   Listing,
+  MakeId,
   Message,
+  RepairOrder,
   Review,
   Revivor,
   Role,
@@ -31,6 +34,21 @@ export const isVerified = (r: Pick<Revivor, 'verifications'>) => missingChecks(r
 /** Unverified Revivors never appear in search and cannot be messaged. */
 export const isSearchable = (r: Revivor) => isVerified(r);
 
+/** The two credentials drivers see on a profile, each Verified or Unconfirmed: ASE and the Michigan mechanic certification. */
+export const CREDENTIALS = ['ase', 'state'] as const;
+export type Credential = (typeof CREDENTIALS)[number];
+
+/** A credential is Verified only when the REVO team checked it; anything else reads as Unconfirmed. */
+export const credentialVerified = (r: Pick<Revivor, 'verifications'>, c: Credential) => hasVerified(r, c);
+
+/** The record to show for a credential: the verified one if any, otherwise the latest attempt. */
+export const credentialRecord = (r: Pick<Revivor, 'verifications'>, c: Credential) =>
+  r.verifications.find((v) => v.type === c && v.status === 'verified') ?? r.verifications.find((v) => v.type === c);
+
+/** Matches a car-make filter. A Revivor with no specialties listed works on all makes. */
+export const worksOnMake = (r: Pick<Revivor, 'specialties'>, make: MakeId | null) =>
+  !make || r.specialties.length === 0 || r.specialties.includes(make);
+
 export function ratingOf(reviews: Review[], revivorId: string) {
   const mine = reviews.filter((r) => r.revivorId === revivorId);
   if (!mine.length) return { avg: 0, count: 0 };
@@ -48,7 +66,7 @@ export function needsAction(j: Job, role: Role) {
 }
 
 /** Display order for verification checks. */
-export const CHECK_ORDER = ['id', 'ase', 'phone'] as const;
+export const CHECK_ORDER = ['id', 'ase', 'state', 'phone'] as const;
 export const sortChecks = (vs: Verification[]) => [...vs].sort((a, b) => CHECK_ORDER.indexOf(a.type) - CHECK_ORDER.indexOf(b.type));
 
 export const convsFor = (cs: Conversation[], role: Role) =>
@@ -66,12 +84,14 @@ export interface RevivorDraft {
   area: string;
   radiusMiles: number;
   services: ServiceId[];
+  specialties: MakeId[];
   photoUri?: string;
 }
 
 export interface EvidenceDraft {
   idUploaded: boolean;
   aseCertificates: { name: string; fileName: string }[];
+  stateCertificate?: { name: string; fileName: string };
   workPhotos: string[]; // local uris
   introVideo: boolean;
 }
@@ -102,12 +122,17 @@ interface State {
   blockConversation: (conversationId: string) => void;
   report: (conversationId: string, reason: string) => void;
 
-  markJob: (conversationId: string, by: Role, service: ServiceId, date: string) => void;
-  confirmJob: (jobId: string, by: Role) => void;
+  /** Driver answers the guided intake, which starts the conversation with the Revivor. */
+  sendIntake: (revivorId: string, intake: Intake) => string;
+  /** A Revivor marks a job by filing its repair order; a driver marks it without one. */
+  markJob: (conversationId: string, by: Role, service: ServiceId, date: string, repairOrder?: RepairOrderDraft) => void;
+  /** A Revivor confirms a driver-marked job by filing the repair order. */
+  confirmJob: (jobId: string, by: Role, repairOrder?: RepairOrderDraft) => void;
   submitReview: (jobId: string, rating: number, tags: string[], text: string) => void;
 
   createRevivorProfile: (d: RevivorDraft) => void;
   submitEvidence: (e: EvidenceDraft) => void;
+  setMyCredential: (c: Credential, v: Verification) => void;
   applyReview: (review: SubmissionStatus) => void;
   hydrateMe: (remote: MyRevivor) => void;
   addListing: (l: Omit<Listing, 'id'>) => void;
@@ -115,6 +140,28 @@ interface State {
 }
 
 const later = (ms: number, fn: () => void) => setTimeout(fn, ms);
+
+export type RepairOrderDraft = Omit<RepairOrder, 'number' | 'completedAt'>;
+
+const fileRepairOrder = (jobId: string, d: RepairOrderDraft): RepairOrder => ({ ...d, number: jobRef(jobId).replace('BK', 'RO'), completedAt: now() });
+
+/** Maps a REVO-team decision on an uploaded credential to what the app shows. */
+function credentialFromRemote(c: Credential, remote: { name: string; status: RemoteCheckStatus; reviewedAt: string | null } | null): Verification | null {
+  if (!remote) return null;
+  if (remote.status === 'verified') return { type: c, status: 'verified', label: remote.name, verifiedAt: (remote.reviewedAt ?? now()).slice(0, 10), verifiedBy: 'REVO team' };
+  if (remote.status === 'rejected') return { type: c, status: 'not_started', label: 'Proof not accepted. Upload it again.' };
+  return { type: c, status: 'in_review', label: `${remote.name}: REVO is checking it` };
+}
+
+/** DEMO ONLY: the repair order a sample Revivor files when confirming a job the driver marked. */
+function demoRepairOrder(service: ServiceId): RepairOrderDraft {
+  return {
+    workDone: `${SERVICES[service].name} completed. Tested the work before leaving.`,
+    parts: service === 'tires' ? 'None' : `Parts for ${SERVICES[service].short.toLowerCase()}`,
+    finalPrice: 0,
+    inspection: INSPECTION_POINTS.map((p) => ({ ...p, result: 'ok' as const })),
+  };
+}
 
 export const useStore = create<State>((set, get) => ({
   signedIn: false,
@@ -207,9 +254,19 @@ export const useStore = create<State>((set, get) => ({
 
   report: (conversationId, reason) => track('user_reported', { conversationId, reason }),
 
-  markJob: (conversationId, by, service, date) => {
+  sendIntake: (revivorId, intake) => {
+    const cid = get().startConversation(revivorId);
+    const msg: Message = { id: uid('m'), kind: 'intake', from: 'driver', intake, at: now() };
+    set((s) => ({ conversations: s.conversations.map((c) => (c.id === cid ? { ...c, messages: [...c.messages, msg] } : c)) }));
+    track('intake_sent', { revivorId, need: intake.need, symptoms: intake.symptoms.length });
+    return cid;
+  },
+
+  markJob: (conversationId, by, service, date, repairOrder) => {
     const conv = get().conversations.find((c) => c.id === conversationId);
     if (!conv) return;
+    // Every job a Revivor marks comes with its repair order.
+    if (by === 'revivor' && !repairOrder) return;
     const job: Job = {
       id: uid('job'),
       conversationId,
@@ -222,28 +279,40 @@ export const useStore = create<State>((set, get) => ({
       proposedBy: by,
       reviewed: false,
     };
+    const jobWithRo: Job = repairOrder ? { ...job, repairOrder: fileRepairOrder(job.id, repairOrder) } : job;
     const r = get().revivors.find((x) => x.id === conv.revivorId);
     const who = by === 'driver' ? conv.driverName.split(' ')[0] : r?.name.split(' ')[0];
     const sys: Message = {
       id: uid('m'),
       kind: 'system',
-      text: `${who} marked a job: ${SERVICES[service].short} on ${job.vehicle}, ${fmtDate(date)}.`,
+      text: repairOrder
+        ? `${who} filed a repair order: ${SERVICES[service].short} on ${job.vehicle}, ${fmtDate(date)}.`
+        : `${who} marked a job: ${SERVICES[service].short} on ${job.vehicle}, ${fmtDate(date)}.`,
       at: now(),
       jobId: job.id,
     };
     set((s) => ({
-      jobs: [job, ...s.jobs],
+      jobs: [jobWithRo, ...s.jobs],
       conversations: s.conversations.map((c) => (c.id === conversationId ? { ...c, messages: [...c.messages, sys] } : c)),
     }));
     track('job_marked', { jobId: job.id, by, service });
 
-    // DEMO ONLY: the other side confirms after a moment.
-    later(2200, () => get().confirmJob(job.id, by === 'driver' ? 'revivor' : 'driver'));
+    // DEMO ONLY: the other side confirms after a moment (a sample Revivor files a basic repair order).
+    if (by === 'driver' && conv.revivorId !== ME_ID) {
+      const r = get().revivors.find((x) => x.id === conv.revivorId);
+      const l = r?.listings.find((x) => x.service === service);
+      later(2200, () => get().confirmJob(job.id, 'revivor', { ...demoRepairOrder(service), finalPrice: l?.priceMin || 60 }));
+    } else if (by === 'revivor') {
+      later(2200, () => get().confirmJob(job.id, 'driver'));
+    }
   },
 
-  confirmJob: (jobId, by) => {
+  confirmJob: (jobId, by, repairOrder) => {
     const job = get().jobs.find((j) => j.id === jobId);
     if (!job || job.status === 'confirmed' || job.proposedBy === by) return;
+    // A Revivor confirms a driver-marked job by filing the repair order.
+    if (by === 'revivor' && !job.repairOrder && !repairOrder) return;
+    const ro = job.repairOrder ?? (repairOrder ? fileRepairOrder(jobId, repairOrder) : undefined);
     const sys: Message = {
       id: uid('m'),
       kind: 'system',
@@ -252,7 +321,7 @@ export const useStore = create<State>((set, get) => ({
       jobId,
     };
     set((s) => ({
-      jobs: s.jobs.map((j) => (j.id === jobId ? { ...j, status: 'confirmed' } : j)),
+      jobs: s.jobs.map((j) => (j.id === jobId ? { ...j, status: 'confirmed', repairOrder: ro } : j)),
       revivors: s.revivors.map((r) => (r.id === job.revivorId ? { ...r, confirmedJobs: r.confirmedJobs + 1 } : r)),
       conversations: s.conversations.map((c) =>
         c.id === job.conversationId ? { ...c, messages: [...c.messages, sys] } : c,
@@ -306,7 +375,9 @@ export const useStore = create<State>((set, get) => ({
         { type: 'phone', status: 'verified', label: 'Phone number confirmed', verifiedAt: today(), verifiedBy: 'REVO team' },
         { type: 'id', status: 'not_started', label: 'Government ID not uploaded' },
         { type: 'ase', status: 'not_started', label: 'No ASE certificate uploaded' },
+        { type: 'state', status: 'not_started', label: 'No proof uploaded yet' },
       ],
+      specialties: d.specialties,
       listings: [],
       workPhotos: [],
       hasIntroVideo: false,
@@ -339,12 +410,23 @@ export const useStore = create<State>((set, get) => ({
                       (c): Verification => ({ type: 'ase', status: 'in_review', label: `${c.name} in review`, documentName: c.fileName }),
                     )
                   : [{ type: 'ase', status: 'not_started', label: 'No ASE certificate uploaded' } as Verification]),
+                e.stateCertificate
+                  ? { type: 'state', status: 'in_review', label: `${e.stateCertificate.name}: REVO is checking it`, documentName: e.stateCertificate.fileName }
+                  : { type: 'state', status: 'not_started', label: 'No proof uploaded yet' },
               ],
             },
       ),
     }));
-    track('revivor_onboarding_submitted', { aseCerts: e.aseCertificates.length, photos: e.workPhotos.length });
+    track('revivor_onboarding_submitted', { aseCerts: e.aseCertificates.length, stateCert: !!e.stateCertificate, photos: e.workPhotos.length });
   },
+
+  /** Replaces my record for one credential (e.g. after uploading Michigan certification proof). */
+  setMyCredential: (c, v) =>
+    set((s) => ({
+      revivors: s.revivors.map((r) =>
+        r.id !== ME_ID ? r : { ...r, verifications: [...r.verifications.filter((x) => x.type !== c || x.status === 'verified'), v] },
+      ),
+    })),
 
   // Applies the REVO team's decision from Supabase (verification_submissions) to my local profile.
   applyReview: ({ idStatus, aseStatus, reviewedAt }) => {
@@ -369,7 +451,7 @@ export const useStore = create<State>((set, get) => ({
           : {
               ...r,
               verifications: [
-                ...r.verifications.filter((v) => v.type === 'phone'),
+                ...r.verifications.filter((v) => v.type === 'phone' || v.type === 'state'),
                 ...resolve(r.verifications.filter((v) => v.type === 'id'), 'id', idStatus),
                 ...resolve(r.verifications.filter((v) => v.type === 'ase'), 'ase', aseStatus),
               ],
@@ -397,7 +479,7 @@ export const useStore = create<State>((set, get) => ({
   },
 
   // Rebuilds my Revivor from Supabase after sign-in, then applies the REVO team's decision.
-  hydrateMe: ({ profile, listings, submission }) => {
+  hydrateMe: ({ profile, listings, credentials, submission }) => {
     const existing = get().revivors.find((r) => r.id === ME_ID);
     const verifications: Verification[] = [
       { type: 'phone', status: 'verified', label: 'Phone number confirmed', verifiedAt: profile.createdAt.slice(0, 10), verifiedBy: 'REVO team' },
@@ -407,6 +489,7 @@ export const useStore = create<State>((set, get) => ({
       ...(submission?.aseNames.length
         ? submission.aseNames.map((name): Verification => ({ type: 'ase', status: 'in_review', label: `${name} in review` }))
         : [{ type: 'ase', status: 'not_started', label: 'No ASE certificate uploaded' } as Verification]),
+      credentialFromRemote('state', credentials.state) ?? { type: 'state', status: 'not_started', label: 'No proof uploaded yet' },
     ];
     const me: Revivor = {
       id: ME_ID,
@@ -426,6 +509,7 @@ export const useStore = create<State>((set, get) => ({
       distanceMiles: 0,
       memberSince: profile.createdAt.slice(0, 10),
       verifications,
+      specialties: profile.specialties.filter((m): m is MakeId => m in MAKE_NAMES),
       listings: listings
         .filter((l): l is typeof l & { service: ServiceId } => l.service in SERVICES)
         .map((l) => ({ id: uid('l'), service: l.service, priceMin: l.priceMin, priceMax: l.priceMax, note: l.note ?? undefined })),

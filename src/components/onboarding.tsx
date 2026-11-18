@@ -21,6 +21,23 @@ export function StepHeader({ step, total, title, body }: { step: number; total: 
   );
 }
 
+/** ASE certifications that cover the services on the REVO menu. */
+export const ASE_CERTS = [
+  'ASE Certified: Maintenance & Light Repair (G1)',
+  'ASE Certified: Brakes (A5)',
+  'ASE Certified: Electrical Systems (A6)',
+  'ASE Certified: Engine Performance (A8)',
+  'ASE Master Technician',
+];
+
+/** Michigan state mechanic certifications (issued by the Secretary of State). */
+export const STATE_CERTS = [
+  'Michigan certified mechanic: Brakes',
+  'Michigan certified mechanic: Engine Tune-up',
+  'Michigan certified mechanic: Suspension & Steering',
+  'Michigan master mechanic',
+];
+
 export type PhotoSource = 'camera' | 'library' | 'files';
 
 export const isPdf = (uri: string) => /\.pdf($|\?)/i.test(uri);

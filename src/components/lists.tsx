@@ -16,10 +16,12 @@ export function ConversationRow({ c, role }: { c: Conversation; role: Role }) {
     ? 'Say hi and describe the job'
     : last.kind === 'system'
       ? last.text
-      : `${last.from === role ? 'You: ' : ''}${last.text}`;
+      : last.kind === 'intake'
+        ? `${last.from === role ? 'You sent' : 'New'} intake: ${last.intake.need}`
+        : `${last.from === role ? 'You: ' : ''}${last.text}`;
   return (
     <Pressable onPress={() => router.push(`/chat/${c.id}`)} style={({ pressed }) => [styles.conv, pressed && { backgroundColor: colors.creamSoft }]}>
-      <Avatar initials={initials} tone={role === 'driver' ? r.avatarTone : colors.navyRoyal} size={52} />
+      <Avatar initials={initials} tone={role === 'driver' ? r.avatarTone : colors.navyRoyal} uri={role === 'driver' ? r.photoUri : undefined} size={52} />
       <View style={{ flex: 1, gap: 3 }}>
         <Row style={{ justifyContent: 'space-between' }}>
           <Row gap={6} style={{ flex: 1 }}>
@@ -53,7 +55,6 @@ export function ConversationRow({ c, role }: { c: Conversation; role: Role }) {
 
 export function JobCard({ j, role }: { j: Job; role: Role }) {
   const r = useStore((s) => s.revivors.find((x) => x.id === j.revivorId));
-  const confirmJob = useStore((s) => s.confirmJob);
   if (!r) return null;
   const other = role === 'driver' ? r.name : j.driverName;
   const otherFirst = other.split(' ')[0];
@@ -77,15 +78,31 @@ export function JobCard({ j, role }: { j: Job; role: Role }) {
           <Icon name="calendar-outline" size={18} color={colors.brick} />
           <Text style={styles.jobLine}>{fmtLongDate(j.date)}</Text>
         </Row>
+        {j.repairOrder && !theyMarked ? (
+          <Pressable onPress={() => router.push(`/repair-order/${j.id}`)} hitSlop={6}>
+            <Row gap={10}>
+              <Icon name="clipboard-text-outline" size={18} color={colors.brick} />
+              <Text style={[styles.jobLine, { color: colors.brick, fontFamily: fonts.bold }]}>
+                Repair order {j.repairOrder.number} · ${j.repairOrder.finalPrice}
+              </Text>
+            </Row>
+          </Pressable>
+        ) : null}
 
         {theyMarked ? (
           <>
             <Text style={styles.jobNote}>
-              {otherFirst} marked this job as done. Confirm only if it really happened.
+              {role === 'driver'
+                ? `${otherFirst} filed a repair order. Check it, then confirm only if the job really happened.`
+                : `${otherFirst} marked this job as done. File the repair order to confirm it.`}
             </Text>
             <Row gap={10}>
               <Button title="Not us" variant="outline" small style={{ flex: 1 }} onPress={() => router.push(`/chat/${j.conversationId}`)} />
-              <Button title="Confirm job" small style={{ flex: 1 }} onPress={() => confirmJob(j.id, role)} />
+              {role === 'driver' ? (
+                <Button title="Repair order" small style={{ flex: 1 }} onPress={() => router.push(`/repair-order/${j.id}`)} />
+              ) : (
+                <Button title="File repair order" small style={{ flex: 1 }} onPress={() => router.push({ pathname: '/repair-order/new', params: { jobId: j.id } })} />
+              )}
             </Row>
           </>
         ) : awaiting ? (
@@ -115,7 +132,8 @@ export function HowJobsWork({ role }: { role: Role }) {
       {[
         ['message-outline', 'Agree on the job and price in chat.'],
         ['cash', role === 'driver' ? 'Pay your Revivor directly when the work is done.' : 'Get paid directly by the driver.'],
-        ['handshake-outline', 'One of you taps "We did a job", the other confirms.'],
+        ['clipboard-text-outline', role === 'driver' ? 'Your Revivor files a repair order with a multi-point inspection.' : 'Tap "We did a job" and file the repair order with a multi-point inspection.'],
+        ['handshake-outline', role === 'driver' ? 'You check it and confirm the job.' : 'The driver checks it and confirms the job.'],
         ['star-outline', role === 'driver' ? 'That unlocks one verified review.' : 'The driver can then leave one verified review.'],
       ].map(([icon, text]) => (
         <Row key={text} gap={10}>

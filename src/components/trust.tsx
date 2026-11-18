@@ -1,13 +1,14 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { SERVICES } from '../data/mock';
-import type { Review, Revivor, ServiceId, Verification } from '../data/types';
-import { fmtLongDate, isVerified, priceText, ratingOf } from '../store';
+import { MAKES, SERVICES } from '../data/mock';
+import type { MakeId, Review, Revivor, ServiceId, Verification } from '../data/types';
+import { credentialRecord, credentialVerified, fmtLongDate, isVerified, priceText, ratingOf, type Credential } from '../store';
 import { colors, fonts, radius, space } from '../theme';
 import { Avatar, Body, Card, Icon, Row, Stars, type IconName } from './ui';
 
 export const CHECK_META: Record<Verification['type'], { title: string; icon: IconName }> = {
   id: { title: 'Identity', icon: 'card-account-details-outline' },
   ase: { title: 'ASE certification', icon: 'certificate-outline' },
+  state: { title: 'State certification (Michigan)', icon: 'card-bulleted-outline' },
   phone: { title: 'Phone', icon: 'cellphone-check' },
 };
 
@@ -51,6 +52,78 @@ export function StatusPill({ status }: { status: Verification['status'] }) {
   );
 }
 
+/** Verified (ink) or Unconfirmed (outlined) pill for one credential. */
+export function CredentialPill({ verified, small }: { verified: boolean; small?: boolean }) {
+  return (
+    <View style={[s.status, small && { height: 20 }, verified ? { backgroundColor: colors.ink, borderColor: colors.ink } : { backgroundColor: 'transparent', borderColor: colors.brick }]}>
+      <Row gap={3}>
+        <Icon name={verified ? 'check-decagram' : 'help-circle-outline'} size={11} color={verified ? colors.cream : colors.brick} />
+        <Text style={[s.badgeText, { color: verified ? colors.cream : colors.brick }]}>{verified ? 'VERIFIED' : 'UNCONFIRMED'}</Text>
+      </Row>
+    </View>
+  );
+}
+
+/**
+ * One credential on a profile: ASE or State certification, shown separately, each Verified or Unconfirmed.
+ * Unconfirmed covers "not uploaded", "REVO is checking it" and "not accepted".
+ */
+export function CredentialRow({ r, c, onPress, showDetail }: { r: Revivor; c: Credential; onPress?: () => void; showDetail?: boolean }) {
+  const ok = credentialVerified(r, c);
+  const rec = credentialRecord(r, c);
+  const meta = CHECK_META[c];
+  const detail = ok
+    ? rec?.label
+    : rec?.status === 'in_review'
+      ? 'Proof uploaded. The REVO team hasn’t confirmed it yet.'
+      : 'Not confirmed by the REVO team.';
+  return (
+    <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [s.vrow, pressed && { opacity: 0.7 }]}>
+      <View style={[s.vicon, { backgroundColor: ok ? colors.ink : colors.creamDeep }]}>
+        <Icon name={ok ? 'check-bold' : meta.icon} size={16} color={ok ? colors.cream : colors.muted} />
+      </View>
+      <View style={{ flex: 1, gap: 3 }}>
+        <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }} gap={8}>
+          <Text style={[s.vtitle, { flex: 1 }]}>{meta.title}</Text>
+          <CredentialPill verified={ok} />
+        </Row>
+        <Body style={{ fontSize: 13 }} muted={!ok}>
+          {detail}
+        </Body>
+        {ok && rec?.verifiedAt ? (
+          <Text style={s.vmeta}>
+            Checked by {rec.verifiedBy} · {fmtLongDate(rec.verifiedAt)}
+          </Text>
+        ) : null}
+        {showDetail && !ok && rec?.status !== 'in_review' ? <Text style={s.vmeta}>{rec?.label}</Text> : null}
+      </View>
+      {onPress ? <Icon name="file-document-outline" size={20} color={colors.brick} /> : null}
+    </Pressable>
+  );
+}
+
+/** Car-make specialty tags. Empty list = works on all makes. */
+export function MakeTags({ makes, highlight, max }: { makes: MakeId[]; highlight?: MakeId | null; max?: number }) {
+  if (!makes.length) {
+    return (
+      <View style={[s.tag, { backgroundColor: colors.surface }]}>
+        <Text style={s.tagText}>All makes</Text>
+      </View>
+    );
+  }
+  const shown = max ? makes.slice(0, max) : makes;
+  return (
+    <Row gap={6} style={{ flexWrap: 'wrap' }}>
+      {shown.map((m) => (
+        <View key={m} style={[s.tag, m === highlight && { backgroundColor: colors.ink }]}>
+          <Text style={[s.tagText, m === highlight && { color: colors.cream }]}>{MAKES[m].short}</Text>
+        </View>
+      ))}
+      {max && makes.length > max ? <Text style={s.meta}>+{makes.length - max}</Text> : null}
+    </Row>
+  );
+}
+
 export function VerificationRow({ v, onPress }: { v: Verification; onPress?: () => void }) {
   const meta = CHECK_META[v.type];
   const ok = v.status === 'verified';
@@ -79,16 +152,17 @@ export function RevivorCard({
   r,
   reviews,
   service,
+  make,
   onPress,
 }: {
   r: Revivor;
   reviews: Review[];
   service: ServiceId | null;
+  make?: MakeId | null;
   onPress: () => void;
 }) {
   const { avg, count } = ratingOf(reviews, r.id);
   const listing = service ? r.listings.find((l) => l.service === service) : r.listings[0];
-  const certs = r.verifications.filter((v) => v.type === 'ase' && v.status === 'verified');
   return (
     <Card onPress={onPress} style={{ gap: space.md }}>
       <Row gap={14} style={{ alignItems: 'flex-start' }}>
@@ -120,22 +194,24 @@ export function RevivorCard({
           <Text style={s.meta}>
             {r.confirmedJobs} confirmed REVO job{r.confirmedJobs === 1 ? '' : 's'} · {r.yearsExperience} yrs experience
           </Text>
+          <MakeTags makes={r.specialties} highlight={make} max={3} />
         </View>
       </Row>
       <Row style={s.cardFoot} gap={12}>
-        {certs[0] ? (
-          <Row gap={5} style={{ flex: 1 }}>
-            <Icon name="certificate-outline" size={14} color={colors.brick} />
-            <Text numberOfLines={1} style={[s.meta, { flex: 1 }]}>
-              {certs[0].label}
-            </Text>
-          </Row>
-        ) : (
-          <Row gap={5} style={{ flex: 1 }}>
-            <Icon name="card-account-details-outline" size={14} color={colors.brick} />
-            <Text style={s.meta}>Identity verified by REVO</Text>
-          </Row>
-        )}
+        <Row gap={10} style={{ flex: 1, flexWrap: 'wrap' }}>
+          {(['ase', 'state'] as const).map((c) => (
+            <Row key={c} gap={4}>
+              <Icon
+                name={credentialVerified(r, c) ? 'check-decagram' : 'help-circle-outline'}
+                size={14}
+                color={credentialVerified(r, c) ? colors.ink : colors.brick}
+              />
+              <Text style={[s.meta, { color: credentialVerified(r, c) ? colors.ink : colors.brick }]}>
+                {c === 'ase' ? 'ASE' : 'State'} {credentialVerified(r, c) ? 'verified' : 'unconfirmed'}
+              </Text>
+            </Row>
+          ))}
+        </Row>
         <Row gap={4}>
           <Icon name="map-marker-outline" size={14} color={colors.muted} />
           <Text style={s.meta}>{r.distanceMiles.toFixed(1)} mi</Text>

@@ -16,7 +16,7 @@ import { ActionSheet, type SheetOption } from '../../components/sheet';
 import { VerifiedBadge } from '../../components/trust';
 import { Avatar, Banner, Button, Chip, Icon, Label, Row } from '../../components/ui';
 import { SERVICES, SERVICE_ORDER } from '../../data/mock';
-import type { Message, ServiceId } from '../../data/types';
+import type { Intake, Message, ServiceId } from '../../data/types';
 import { fmtTime, isVerified, useStore } from '../../store';
 import { colors, fonts, radius, space } from '../../theme';
 
@@ -31,7 +31,6 @@ export default function Chat() {
   const sharePhone = useStore((s) => s.sharePhone);
   const block = useStore((s) => s.blockConversation);
   const report = useStore((s) => s.report);
-  const confirmJob = useStore((s) => s.confirmJob);
   const markJob = useStore((s) => s.markJob);
   const insets = useSafeAreaInsets();
   const scroll = useRef<ScrollView>(null);
@@ -88,7 +87,7 @@ export default function Chat() {
             style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}
             onPress={() => role === 'driver' && router.push(`/revivors/${r.id}`)}
           >
-            <Avatar initials={initials} tone={role === 'driver' ? r.avatarTone : colors.navyRoyal} size={40} />
+            <Avatar initials={initials} tone={role === 'driver' ? r.avatarTone : colors.navyRoyal} uri={role === 'driver' ? r.photoUri : undefined} size={40} />
             <View style={{ flex: 1, gap: 3 }}>
               <Text style={styles.headerName} numberOfLines={1}>
                 {otherName}
@@ -121,13 +120,7 @@ export default function Chat() {
         {notice ? <Banner icon="flag-checkered" text={notice} /> : null}
 
         {conv.messages.map((m) => (
-          <MessageView
-            key={m.id}
-            m={m}
-            mine={m.kind === 'text' && m.from === role}
-            role={role}
-            onConfirm={(jobId) => confirmJob(jobId, role)}
-          />
+          <MessageView key={m.id} m={m} mine={m.kind !== 'system' && m.from === role} role={role} />
         ))}
       </ScrollView>
 
@@ -138,7 +131,12 @@ export default function Chat() {
       ) : (
         <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
           {!openJob ? (
-            <Pressable onPress={() => setSheet(true)} style={styles.didJob}>
+            <Pressable
+              onPress={() =>
+                role === 'revivor' ? router.push({ pathname: '/repair-order/new', params: { conversationId: conv.id } }) : setSheet(true)
+              }
+              style={styles.didJob}
+            >
               <Icon name="handshake-outline" size={16} color={colors.brick} />
               <Text style={styles.didJobText}>WE DID A JOB</Text>
             </Pressable>
@@ -184,24 +182,41 @@ export default function Chat() {
   );
 }
 
-function MessageView({ m, mine, role, onConfirm }: { m: Message; mine: boolean; role: 'driver' | 'revivor'; onConfirm: (jobId: string) => void }) {
+function MessageView({ m, mine, role }: { m: Message; mine: boolean; role: 'driver' | 'revivor' }) {
   const job = useStore((s) => (m.kind === 'system' && m.jobId ? s.jobs.find((j) => j.id === m.jobId) : undefined));
+  if (m.kind === 'intake') return <IntakeCard intake={m.intake} mine={mine} />;
   if (m.kind === 'system') {
-    const canConfirm = job && job.status === 'awaiting_confirmation' && job.proposedBy !== role && m.text.includes('marked');
+    const awaiting = job && job.status === 'awaiting_confirmation' && job.proposedBy !== role && !m.text.startsWith('Job confirmed');
     const canReview = job && job.status === 'confirmed' && role === 'driver' && !job.reviewed && m.text.startsWith('Job confirmed');
+    const showOrder = job?.repairOrder && !awaiting && !canReview;
     return (
       <View style={styles.system}>
         <Row gap={8} style={{ alignItems: 'flex-start' }}>
           <Icon name="handshake-outline" size={18} color={colors.cream} />
           <Text style={styles.systemText}>{m.text}</Text>
         </Row>
-        {canConfirm ? (
-          <Row gap={8} style={{ marginTop: 10 }}>
-            <Button title="Confirm job" variant="cream" small style={{ flex: 1 }} onPress={() => onConfirm(job.id)} />
-          </Row>
+        {awaiting && role === 'driver' ? (
+          <Button title="View repair order and confirm" variant="cream" small style={{ marginTop: 10 }} onPress={() => router.push(`/repair-order/${job.id}`)} />
+        ) : null}
+        {awaiting && role === 'revivor' ? (
+          <Button
+            title="File repair order to confirm"
+            variant="cream"
+            small
+            style={{ marginTop: 10 }}
+            onPress={() => router.push({ pathname: '/repair-order/new', params: { jobId: job.id } })}
+          />
         ) : null}
         {canReview ? (
-          <Button title="Leave a review" variant="primary" icon="star-outline" small style={{ marginTop: 10 }} onPress={() => router.push(`/review/${job.id}`)} />
+          <Row gap={8} style={{ marginTop: 10 }}>
+            {job.repairOrder ? (
+              <Button title="Repair order" variant="cream" small style={{ flex: 1 }} onPress={() => router.push(`/repair-order/${job.id}`)} />
+            ) : null}
+            <Button title="Leave a review" variant="primary" icon="star-outline" small style={{ flex: 1 }} onPress={() => router.push(`/review/${job.id}`)} />
+          </Row>
+        ) : null}
+        {showOrder ? (
+          <Button title="View repair order" variant="cream" small style={{ marginTop: 10 }} onPress={() => router.push(`/repair-order/${job!.id}`)} />
         ) : null}
       </View>
     );
@@ -212,6 +227,31 @@ function MessageView({ m, mine, role, onConfirm }: { m: Message; mine: boolean; 
         <Text style={[styles.bubbleText, { color: mine ? colors.cream : colors.ink }]}>{m.text}</Text>
       </View>
       <Text style={styles.time}>{fmtTime(m.at)}</Text>
+    </View>
+  );
+}
+
+/** The driver's guided intake answers, shown as the first message. */
+function IntakeCard({ intake, mine }: { intake: Intake; mine: boolean }) {
+  const rows: [string, string][] = [
+    ['Needs', intake.need],
+    ['Noticing', intake.symptoms.length ? intake.symptoms.join(', ') : 'Nothing specific'],
+    ['Warning lights', intake.warningLights.join(', ')],
+    ['Since', intake.since],
+  ];
+  return (
+    <View style={[styles.intake, { alignSelf: mine ? 'flex-end' : 'flex-start' }]}>
+      <Row gap={8}>
+        <Icon name="clipboard-list-outline" size={16} color={colors.brick} />
+        <Text style={styles.intakeTitle}>INTAKE · {intake.vehicle.toUpperCase()}</Text>
+      </Row>
+      {rows.map(([k, v]) => (
+        <View key={k} style={{ gap: 1 }}>
+          <Text style={styles.intakeKey}>{k}</Text>
+          <Text style={styles.intakeVal}>{v}</Text>
+        </View>
+      ))}
+      {intake.note ? <Text style={[styles.intakeVal, { fontStyle: 'italic' }]}>“{intake.note}”</Text> : null}
     </View>
   );
 }
@@ -244,7 +284,7 @@ function MarkJobSheet({
         <View style={styles.grabber} />
         <Text style={styles.sheetTitle}>WE DID A JOB</Text>
         <Text style={styles.sheetSub}>
-          {otherFirst} will be asked to confirm. A confirmed job counts on the Revivor’s profile and unlocks one verified review.
+          {otherFirst} confirms by filing the repair order. A confirmed job counts on the Revivor’s profile and unlocks one verified review.
         </Text>
         <Label style={{ marginTop: space.lg }}>Service</Label>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
@@ -308,6 +348,10 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     gap: 10,
   },
+  intake: { maxWidth: '86%', backgroundColor: colors.creamDeep, borderRadius: radius.md, padding: space.md, gap: 8, borderLeftWidth: 3, borderLeftColor: colors.brick },
+  intakeTitle: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1, color: colors.ink },
+  intakeKey: { fontFamily: fonts.bold, fontSize: 10.5, letterSpacing: 0.6, color: colors.muted },
+  intakeVal: { fontFamily: fonts.medium, fontSize: 14, color: colors.ink, lineHeight: 19 },
   didJob: {
     flexDirection: 'row',
     alignItems: 'center',

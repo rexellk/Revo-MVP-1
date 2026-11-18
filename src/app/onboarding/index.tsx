@@ -4,8 +4,8 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 import { StickyFooter, TopBar } from '../../components/layout';
 import { pickMedia, StepHeader } from '../../components/onboarding';
 import { Avatar, Button, Chip, Field, Icon, Label } from '../../components/ui';
-import { SERVICES, SERVICE_ORDER } from '../../data/mock';
-import type { ServiceId } from '../../data/types';
+import { MAKES, MAKE_ORDER, SERVICES, SERVICE_ORDER } from '../../data/mock';
+import type { MakeId, ServiceId } from '../../data/types';
 import { saveRevivorProfile } from '../../lib/verification';
 import { useStore } from '../../store';
 import { colors, fonts, radius, shadow, space } from '../../theme';
@@ -23,8 +23,10 @@ export default function OnboardingProfile() {
   const [area, setArea] = useState('Ann Arbor');
   const [radiusMiles, setRadius] = useState(10);
   const [services, setServices] = useState<ServiceId[]>([]);
+  const [specialties, setSpecialties] = useState<MakeId[]>([]);
 
-  const ok = name.trim().split(' ').length >= 2 && Number(years) >= 0 && years !== '' && bio.trim().length >= 20 && services.length > 0;
+  // A real face photo is required: drivers see it on the profile and the REVO team matches it to the ID.
+  const ok = !!photo && name.trim().split(' ').length >= 2 && Number(years) >= 0 && years !== '' && bio.trim().length >= 20 && services.length > 0;
   const toggle = (s: ServiceId) => setServices(services.includes(s) ? services.filter((x) => x !== s) : [...services, s]);
   const displayName = (() => {
     const parts = name.trim().split(/\s+/);
@@ -46,7 +48,7 @@ export default function OnboardingProfile() {
             </View>
           )}
           <View style={{ flex: 1, gap: 4 }}>
-            <Text style={styles.photoTitle}>{photo ? 'Change photo' : 'Add a clear photo of your face'}</Text>
+            <Text style={styles.photoTitle}>{photo ? 'Change photo' : 'Add a clear photo of your face (required)'}</Text>
             <Text style={styles.photoHint}>The REVO team matches it to your ID.</Text>
           </View>
         </Pressable>
@@ -74,6 +76,21 @@ export default function OnboardingProfile() {
           </View>
         </View>
 
+        <View style={{ gap: 10 }}>
+          <Label>Car makes you specialize in</Label>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {MAKE_ORDER.map((m) => (
+              <Chip
+                key={m}
+                label={MAKES[m].name}
+                selected={specialties.includes(m)}
+                onPress={() => setSpecialties(specialties.includes(m) ? specialties.filter((x) => x !== m) : [...specialties, m])}
+              />
+            ))}
+          </View>
+          <Text style={styles.photoHint}>Optional. Drivers can filter by make. Leave empty if you work on all makes.</Text>
+        </View>
+
         <Field label="Home base" placeholder="Ann Arbor" value={area} onChangeText={setArea} />
         <View style={{ gap: 10 }}>
           <Label>How far will you travel?</Label>
@@ -97,6 +114,7 @@ export default function OnboardingProfile() {
               area: area.trim() || 'Ann Arbor',
               radiusMiles,
               services,
+              specialties,
               photoUri: photo,
             };
             setSaving(true);
@@ -110,6 +128,7 @@ export default function OnboardingProfile() {
                 radiusMiles: draft.radiusMiles,
                 yearsExperience: draft.yearsExperience,
                 services: draft.services,
+                specialties: draft.specialties,
                 photoUri: draft.photoUri,
               });
               create(draft);

@@ -4,8 +4,9 @@ import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fr
 import { TopBar } from '../../components/layout';
 import { RevivorCard } from '../../components/trust';
 import { Chip, Icon, Label, NavyCard, Row, type IconName } from '../../components/ui';
-import { DRIVER, SERVICES, SERVICE_ORDER } from '../../data/mock';
-import { isSearchable, ratingOf, useStore } from '../../store';
+import { DRIVER, MAKES, MAKE_ORDER, SERVICES, SERVICE_ORDER } from '../../data/mock';
+import type { MakeId } from '../../data/types';
+import { isSearchable, ratingOf, useStore, worksOnMake } from '../../store';
 import { colors, fonts, radius, space } from '../../theme';
 
 type Sort = 'recommended' | 'nearest' | 'price';
@@ -18,6 +19,7 @@ export default function Browse() {
   const setService = useStore((s) => s.setSelectedService);
   const [query, setQuery] = useState('');
   const [thisWeek, setThisWeek] = useState(false);
+  const [make, setMake] = useState<MakeId | null>(null);
   const [sort, setSort] = useState<Sort>('recommended');
   const [showExplainer, setShowExplainer] = useState(true);
 
@@ -32,6 +34,7 @@ export default function Browse() {
       .filter(isSearchable) // unverified Revivors never show up
       .filter((r) => (service ? r.listings.some((l) => l.service === service) : true))
       .filter((r) => (thisWeek ? r.availability === 'this_week' : true))
+      .filter((r) => worksOnMake(r, make))
       .filter((r) =>
         q
           ? r.name.toLowerCase().includes(q) ||
@@ -40,13 +43,18 @@ export default function Browse() {
           : true,
       )
       .sort((a, b) => {
+        // With a make filter, specialists in that make come before Revivors who work on all makes.
+        if (make) {
+          const spec = Number(b.specialties.includes(make)) - Number(a.specialties.includes(make));
+          if (spec) return spec;
+        }
         if (sort === 'nearest') return a.distanceMiles - b.distanceMiles;
         if (sort === 'price') return minPrice(a.id) - minPrice(b.id);
         const ra = ratingOf(reviews, a.id);
         const rb = ratingOf(reviews, b.id);
         return rb.avg * Math.log(rb.count + 1) - ra.avg * Math.log(ra.count + 1);
       });
-  }, [revivors, reviews, service, query, thisWeek, sort]);
+  }, [revivors, reviews, service, query, thisWeek, sort, make]);
 
   const cycleSort = () => setSort((s) => (s === 'recommended' ? 'nearest' : s === 'nearest' ? 'price' : 'recommended'));
 
@@ -91,6 +99,17 @@ export default function Browse() {
               ))}
             </ScrollView>
 
+            <View style={{ gap: 8 }}>
+              <Text style={styles.filterLabel}>CAR MAKE SPECIALTY</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                <Chip label="Any make" selected={make === null} onPress={() => setMake(null)} />
+                <Chip label={`My ${MAKES[DRIVER.make].short}`} icon="car-outline" selected={make === DRIVER.make} onPress={() => setMake(make === DRIVER.make ? null : DRIVER.make)} />
+                {MAKE_ORDER.filter((m) => m !== DRIVER.make).map((m) => (
+                  <Chip key={m} label={MAKES[m].short} selected={make === m} onPress={() => setMake(make === m ? null : m)} />
+                ))}
+              </ScrollView>
+            </View>
+
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
               <Chip label="Within a week" selected={thisWeek} onPress={() => setThisWeek(!thisWeek)} />
               <Chip label="Flexible" selected={!thisWeek} onPress={() => setThisWeek(false)} />
@@ -112,7 +131,7 @@ export default function Browse() {
           </View>
         }
         renderItem={({ item }) => (
-          <RevivorCard r={item} reviews={reviews} service={service} onPress={() => router.push(`/revivors/${item.id}`)} />
+          <RevivorCard r={item} reviews={reviews} service={service} make={make} onPress={() => router.push(`/revivors/${item.id}`)} />
         )}
         ListEmptyComponent={
           <View style={{ padding: space.xl, alignItems: 'center', gap: 8 }}>
@@ -137,6 +156,7 @@ function ServiceTile({ label, icon, on, onPress }: { label: string; icon: string
 const EXPLAINER_CHECKS: [IconName, string, string][] = [
   ['card-account-details-outline', 'ID VERIFIED', 'Government ID matched to a selfie'],
   ['certificate-outline', 'ASE CERTIFIED', 'ASE certificate reviewed by the REVO team'],
+  ['card-bulleted-outline', 'MI MECHANIC CERTIFICATION', 'Shown as Verified or Unconfirmed on every profile'],
 ];
 
 function Explainer({ onClose }: { onClose: () => void }) {
@@ -191,6 +211,7 @@ const styles = StyleSheet.create({
   },
   tileOn: { backgroundColor: colors.brick, borderColor: colors.brick },
   tileText: { fontFamily: fonts.semibold, fontSize: 12, color: colors.ink },
+  filterLabel: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1, color: colors.muted },
   sort: { fontFamily: fonts.medium, fontSize: 12.5, color: colors.muted },
   explTitle: { fontFamily: fonts.display, fontSize: 13, color: colors.cream, letterSpacing: 0.5 },
   explLevel: { fontFamily: fonts.bold, fontSize: 11, color: colors.cream, letterSpacing: 1 },

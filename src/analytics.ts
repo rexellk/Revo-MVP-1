@@ -10,6 +10,7 @@ export type TrackEvent =
   | 'work_photo_opened'
   | 'message_started'
   | 'message_sent'
+  | 'intake_sent'
   | 'job_marked'
   | 'job_confirmed'
   | 'review_submitted'

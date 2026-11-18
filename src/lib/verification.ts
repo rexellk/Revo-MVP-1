@@ -4,8 +4,10 @@ import { supabase } from './supabase';
 //   profiles                  private account data: legal name, phone
 //   revivor_profiles          what drivers see once the Revivor is verified
 //   verification_submissions  one row per review attempt. Docs go to the private "verification-docs" bucket.
-// The REVO team reviews pending rows in the review_queue view and sets id_status / ase_status.
-// RLS stops Revivors from changing either status.
+//   credential_uploads        proof for one credential (state certification, extra ASE), uploaded any time
+//   revivor_listings          services with a price range
+// The REVO team reviews pending rows in review_queue / credential_queue and sets the statuses.
+// RLS stops Revivors from changing any status.
 
 const CONTENT_TYPES: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -31,6 +33,7 @@ export interface RevivorProfileInput {
   radiusMiles: number;
   yearsExperience: number;
   services: string[];
+  specialties: string[];
   photoUri?: string;
 }
 
@@ -90,6 +93,7 @@ export async function saveRevivorProfile(input: RevivorProfileInput): Promise<vo
     radius_miles: input.radiusMiles,
     years_experience: input.yearsExperience,
     services: input.services,
+    specialties: input.specialties,
     ...(photoPath ? { photo_path: photoPath } : {}),
   });
   if (profileError) throw new Error(`Could not save your profile: ${profileError.message}`);
@@ -155,6 +159,16 @@ export async function submitVerification(input: SubmissionInput): Promise<string
   return data.id as string;
 }
 
+export type CredentialKind = 'ase' | 'state';
+
+/** Uploads proof for one credential. It shows as in review until the REVO team marks it verified. */
+export async function uploadCredential(kind: CredentialKind, name: string, uri: string): Promise<void> {
+  const userId = await requireUserId();
+  const path = await upload('verification-docs', `${userId}/credentials`, `${kind}-${stamp()}`, uri);
+  const { error } = await supabase.from('credential_uploads').insert({ user_id: userId, kind, name, path });
+  if (error) throw new Error(`Could not save your proof: ${error.message}`);
+}
+
 /** Latest review result for this device's Revivor, or null if nothing was submitted. */
 export async function fetchLatestSubmission(): Promise<SubmissionStatus | null> {
   const { data: session } = await supabase.auth.getSession();
@@ -185,9 +199,12 @@ export interface MyRevivor {
     radiusMiles: number;
     yearsExperience: number;
     services: string[];
+    specialties: string[];
     createdAt: string;
   };
   listings: RemoteListing[];
+  /** Latest upload per credential kind, or null if none. */
+  credentials: Record<CredentialKind, { name: string; status: RemoteCheckStatus; reviewedAt: string | null; reviewerNote: string | null } | null>;
   submission: (SubmissionStatus & { aseNames: string[]; workPhotoCount: number; hasIntroVideo: boolean }) | null;
 }
 
@@ -196,7 +213,7 @@ export async function fetchMyRevivor(): Promise<MyRevivor | null> {
   const userId = await requireUserId();
   const { data: p, error } = await supabase
     .from('revivor_profiles')
-    .select('display_name, photo_path, bio, area, radius_miles, years_experience, services, created_at')
+    .select('display_name, photo_path, bio, area, radius_miles, years_experience, services, specialties, created_at')
     .eq('user_id', userId)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -214,6 +231,17 @@ export async function fetchMyRevivor(): Promise<MyRevivor | null> {
     .eq('user_id', userId)
     .order('created_at');
   if (listingsError) throw new Error(listingsError.message);
+
+  const { data: cs, error: credError } = await supabase
+    .from('credential_uploads')
+    .select('kind, name, status, reviewed_at, reviewer_note')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (credError) throw new Error(credError.message);
+  const latest = (kind: CredentialKind) => {
+    const c = (cs ?? []).find((x) => x.kind === kind);
+    return c ? { name: c.name, status: c.status as RemoteCheckStatus, reviewedAt: c.reviewed_at, reviewerNote: c.reviewer_note } : null;
+  };
 
   const { data: s, error: subError } = await supabase
     .from('verification_submissions')
@@ -233,9 +261,11 @@ export async function fetchMyRevivor(): Promise<MyRevivor | null> {
       radiusMiles: p.radius_miles,
       yearsExperience: p.years_experience,
       services: p.services,
+      specialties: p.specialties ?? [],
       createdAt: p.created_at,
     },
     listings: (ls ?? []).map((l) => ({ service: l.service, priceMin: l.price_min, priceMax: l.price_max, note: l.note })),
+    credentials: { ase: latest('ase'), state: latest('state') },
     submission: s
       ? {
           id: s.id,
