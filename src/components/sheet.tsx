@@ -38,7 +38,7 @@ export function ActionSheet({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={runPending}>
       <Pressable style={styles.backdrop} onPress={onClose} />
       <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        {title ? <Text style={styles.title}>{title.toUpperCase()}</Text> : null}
+        {title ? <Text style={styles.title}>{title}</Text> : null}
         {message ? <Text style={styles.message}>{message}</Text> : null}
         <View style={styles.group}>
           {options.map((o, i) => (
@@ -57,7 +57,7 @@ export function ActionSheet({
           ))}
         </View>
         <Pressable onPress={onClose} style={({ pressed }) => [styles.cancel, pressed && { opacity: 0.8 }]}>
-          <Text style={styles.cancelText}>CANCEL</Text>
+          <Text style={styles.cancelText}>Cancel</Text>
         </Pressable>
       </View>
     </Modal>
@@ -67,12 +67,12 @@ export function ActionSheet({
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: colors.overlay },
   sheet: { backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: space.lg, gap: space.md },
-  title: { fontFamily: fonts.display, fontSize: 15, color: colors.ink, textAlign: 'center', marginTop: 6 },
+  title: { fontFamily: fonts.bold, fontSize: 17, color: colors.ink, textAlign: 'center', marginTop: 6 },
   message: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted, textAlign: 'center', lineHeight: 20 },
   group: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden' },
   option: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: space.lg, paddingVertical: 16 },
   sep: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   optionText: { fontFamily: fonts.semibold, fontSize: 15.5, color: colors.ink },
-  cancel: { backgroundColor: colors.ink, borderRadius: radius.md, height: 52, alignItems: 'center', justifyContent: 'center' },
-  cancelText: { fontFamily: fonts.display, fontSize: 13, letterSpacing: 1, color: colors.cream },
+  cancel: { borderRadius: radius.pill, borderWidth: 2, borderColor: colors.ink, minHeight: 52, alignItems: 'center', justifyContent: 'center' },
+  cancelText: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
 });

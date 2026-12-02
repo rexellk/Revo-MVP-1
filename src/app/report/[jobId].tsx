@@ -1,14 +1,15 @@
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { track } from '../../analytics';
-import { StickyFooter, TopBar } from '../../components/layout';
+import { StickyFooter, ToastHost, TopBar } from '../../components/layout';
 import { usePhotoPicker } from '../../components/proof';
 import { carText } from '../../components/requests';
-import { Banner, Button, Field, Icon, Label } from '../../components/ui';
+import { Button, Field, Icon, Label } from '../../components/ui';
 import { SERVICES } from '../../data/mock';
 import type { JobRequest, ReportReason } from '../../data/types';
-import { notify } from '../../lib/notify';
+import { errText, notify, toast } from '../../lib/notify';
+import { goBack } from '../../lib/nav';
 import { fetchRequest } from '../../lib/requests';
 import { REPORT_REASONS, reportProblem } from '../../lib/trust';
 import { colors, fonts, radius, space } from '../../theme';
@@ -42,9 +43,10 @@ export default function ReportProblem() {
     try {
       await reportProblem(jobId, reason, note.trim(), photos);
       track('problem_reported', { reason, photos: photos.length });
-      router.back();
+      toast(`Sent. ${first} has 48 hours to reply.`);
+      goBack();
     } catch (e) {
-      notify('Could not send your report', e instanceof Error ? e.message : 'Check your connection and try again.');
+      notify('Your report didn’t send', errText(e));
     } finally {
       setSending(false);
     }
@@ -55,22 +57,11 @@ export default function ReportProblem() {
       <TopBar
         title="Report a problem"
         subtitle={job ? `${SERVICES[job.service].short} · ${carText(job)} · ${job.acceptedName}` : undefined}
-        hideSwitch
-        right={
-          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Close">
-            <Icon name="close" size={24} />
-          </Pressable>
-        }
+        close
       />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: 32 }} keyboardShouldPersistTaps="handled">
-        <Banner
-          icon="account-wrench-outline"
-          tone="cream"
-          text={`This goes to ${first} first. They have 48 hours to respond and make it right. If it isn’t fixed, it shows on their public record.`}
-        />
-
         <View style={{ gap: 10 }}>
-          <Label>1. What’s wrong?</Label>
+          <Label>What’s wrong?</Label>
           {REPORT_REASONS.map((r) => {
             const on = reason === r.id;
             return (
@@ -89,7 +80,7 @@ export default function ReportProblem() {
         </View>
 
         <View style={{ gap: 10 }}>
-          <Label>2. What happened?</Label>
+          <Label>What happened?</Label>
           <Field
             multiline
             placeholder="e.g. Saw a few drops under the car the next morning, near where the oil was changed."
@@ -99,12 +90,12 @@ export default function ReportProblem() {
         </View>
 
         <View style={{ gap: 10 }}>
-          <Label>3. Photos (optional)</Label>
+          <Label>Photos (optional)</Label>
           <View style={styles.grid}>
             {photos.map((uri) => (
               <View key={uri} style={styles.thumb}>
                 <Image source={{ uri }} style={StyleSheet.absoluteFill} />
-                <Pressable style={styles.remove} onPress={() => setPhotos(photos.filter((x) => x !== uri))} hitSlop={8} accessibilityLabel="Remove photo">
+                <Pressable style={styles.remove} onPress={() => setPhotos(photos.filter((x) => x !== uri))} hitSlop={14} accessibilityLabel="Remove photo">
                   <Icon name="close" size={14} color={colors.cream} />
                 </Pressable>
               </View>
@@ -117,18 +108,19 @@ export default function ReportProblem() {
           </View>
         </View>
 
-        <Text style={styles.fine}>REVO connects you with mechanics and does not cover repair costs. Your report and photos are only shared with {first}.</Text>
+        <Text style={styles.fine}>{first} has 48 hours to make it right.</Text>
       </ScrollView>
       <StickyFooter>
-        <Button title={`Send to ${first}`} icon="send" disabled={!ready} loading={sending} onPress={send} />
+        <Button title={`Send to ${first}`} disabled={!ready} loading={sending} onPress={send} />
       </StickyFooter>
       {picker.sheet}
+      <ToastHost />
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  option: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderColor: colors.ink, borderRadius: radius.md, paddingHorizontal: space.md, height: 48 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderColor: colors.ink, borderRadius: radius.md, paddingHorizontal: space.md, minHeight: 48 },
   optionOn: { backgroundColor: colors.ink },
   optionText: { fontFamily: fonts.semibold, fontSize: 14.5, color: colors.ink },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },

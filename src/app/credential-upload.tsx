@@ -1,13 +1,14 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { StickyFooter, TopBar } from '../components/layout';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StickyFooter, ToastHost, TopBar } from '../components/layout';
 import { ASE_CERTS, isPdf, pickFile, pickMedia, showPhotoSourceSheetIOS, STATE_CERTS, type PhotoSource } from '../components/onboarding';
 import { ActionSheet } from '../components/sheet';
 import { CHECK_META } from '../components/trust';
 import { Banner, Button, Chip, Icon, Label } from '../components/ui';
 import { uploadCredential, type CredentialKind } from '../lib/verification';
 import { useStore } from '../store';
+import { errText, notify } from '../lib/notify';
 import { colors, fonts, radius, space } from '../theme';
 
 /** Upload proof for one credential. It shows as Unconfirmed until the REVO team verifies it. */
@@ -25,7 +26,7 @@ export default function CredentialUpload() {
       const u = from === 'files' ? await pickFile(true) : await pickMedia('images', from);
       if (u) setUri(u);
     } catch (e) {
-      Alert.alert('Could not add the file', e instanceof Error ? e.message : 'Try another option.');
+      notify('Couldn’t add the file', errText(e));
     }
   };
   const choose = () => {
@@ -40,7 +41,7 @@ export default function CredentialUpload() {
       setMyCredential(kind, { type: kind, status: 'in_review', label: `${name}: REVO is checking it` });
       router.back();
     } catch (e) {
-      Alert.alert('Could not upload', e instanceof Error ? e.message : 'Check your connection and try again.');
+      notify('Couldn’t upload', errText(e));
     } finally {
       setSending(false);
     }
@@ -51,12 +52,7 @@ export default function CredentialUpload() {
       <TopBar
         title="Upload proof"
         subtitle={CHECK_META[kind].title}
-        hideSwitch
-        right={
-          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Close">
-            <Icon name="close" size={24} />
-          </Pressable>
-        }
+        close
       />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: 32 }}>
         <View style={{ gap: 10 }}>
@@ -83,11 +79,12 @@ export default function CredentialUpload() {
           <Icon name={uri ? 'check-circle' : 'chevron-right'} size={22} color={uri ? colors.ink : colors.muted} />
         </Pressable>
 
-        <Banner icon="lock-outline" tone="cream" text="Only the REVO team sees the document. Drivers see Unconfirmed until we check it, then Verified." />
+        <Banner icon="lock-outline" tone="cream" text="Only the REVO team sees this." />
       </ScrollView>
       <StickyFooter>
         <Button title={sending ? 'Uploading...' : 'Submit for review'} disabled={!uri} loading={sending} onPress={submit} />
       </StickyFooter>
+      <ToastHost />
 
       <ActionSheet
         visible={fallbackSheet}

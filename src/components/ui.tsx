@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import type { ComponentProps, ReactNode } from 'react';
+import { useRef, type ComponentProps, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -100,7 +100,7 @@ export function NavyGradient({ children, style }: { children?: ReactNode; style?
 
 // ---------- Controls ----------
 
-type ButtonVariant = 'primary' | 'navy' | 'outline' | 'cream' | 'ghost';
+type ButtonVariant = 'primary' | 'navy' | 'outline' | 'cream' | 'ghost' | 'outlineCream';
 
 export function Button({
   title,
@@ -122,10 +122,19 @@ export function Button({
   small?: boolean;
 }) {
   const v = buttonVariants[variant];
+  // A second tap can land before the loading state shows, so ignore it.
+  const last = useRef(0);
+  const press = () => {
+    const now = Date.now();
+    if (now - last.current < 700) return;
+    last.current = now;
+    onPress?.();
+  };
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={onPress}
+      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
+      onPress={press}
       disabled={disabled || loading}
       style={({ pressed }) => [
         styles.button,
@@ -141,7 +150,7 @@ export function Button({
       ) : (
         <>
           {icon ? <Icon name={icon} size={small ? 16 : 18} color={v.fg} /> : null}
-          <Text style={[styles.buttonText, small && { fontSize: 12 }, { color: v.fg }]}>{title.toUpperCase()}</Text>
+          <Text style={[styles.buttonText, small && { fontSize: 13.5 }, { color: v.fg }]}>{title}</Text>
         </>
       )}
     </Pressable>
@@ -153,6 +162,7 @@ const buttonVariants: Record<ButtonVariant, { bg: string; fg: string; border: st
   navy: { bg: colors.ink, fg: colors.cream, border: colors.ink },
   outline: { bg: 'transparent', fg: colors.ink, border: colors.ink },
   cream: { bg: colors.cream, fg: colors.ink, border: colors.cream },
+  outlineCream: { bg: 'transparent', fg: colors.cream, border: colors.cream },
   ghost: { bg: 'transparent', fg: colors.brick, border: 'transparent' },
 };
 
@@ -177,7 +187,7 @@ export function Chip({
       style={[styles.chip, selected ? styles.chipOn : styles.chipOff, style]}
     >
       {icon ? <Icon name={icon} size={14} color={selected ? colors.cream : colors.ink} /> : null}
-      <Text style={[styles.chipText, { color: selected ? colors.cream : colors.ink }]}>{label.toUpperCase()}</Text>
+      <Text style={[styles.chipText, { color: selected ? colors.cream : colors.ink }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -245,7 +255,7 @@ export function SectionHeader({ title, action, onAction }: { title: string; acti
     <Row style={{ justifyContent: 'space-between', marginBottom: space.sm }}>
       <Label>{title}</Label>
       {action ? (
-        <Pressable onPress={onAction} hitSlop={8}>
+        <Pressable onPress={onAction} hitSlop={14}>
           <Text style={styles.link}>{action}</Text>
         </Pressable>
       ) : null}
@@ -346,13 +356,13 @@ export function Banner({ icon, text, tone = 'navy' }: { icon: IconName; text: st
 export const styles = StyleSheet.create({
   display: { fontFamily: fonts.display, fontSize: 22, letterSpacing: 0.5, lineHeight: 30 },
   heading: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 24 },
-  label: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.4, textTransform: 'uppercase' },
+  label: { fontFamily: fonts.bold, fontSize: 13 },
   body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 21 },
-  link: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 0.8, color: colors.brick, textTransform: 'uppercase' },
+  link: { fontFamily: fonts.bold, fontSize: 12, color: colors.brick },
   markTile: { backgroundColor: colors.cream, alignItems: 'center', justifyContent: 'center' },
   button: {
     minHeight: 52,
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     borderWidth: 2,
     paddingHorizontal: space.xl,
     flexDirection: 'row',
@@ -360,20 +370,20 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
-  buttonSmall: { minHeight: 38, paddingHorizontal: space.md, borderRadius: radius.sm },
-  buttonText: { fontFamily: fonts.display, fontSize: 13, letterSpacing: 1 },
+  buttonSmall: { minHeight: 44, paddingHorizontal: space.lg },
+  buttonText: { fontFamily: fonts.bold, fontSize: 16, textAlign: 'center', flexShrink: 1 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 14,
-    height: 34,
+    minHeight: 44,
     borderRadius: radius.pill,
     borderWidth: 1.5,
   },
   chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
   chipOff: { backgroundColor: 'transparent', borderColor: colors.ink },
-  chipText: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.8 },
+  chipText: { fontFamily: fonts.semibold, fontSize: 14 },
   input: {
     backgroundColor: colors.white,
     borderRadius: radius.md,

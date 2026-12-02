@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { JobPhoto, JobReport, JobRequest, Preexisting, ServiceId, TrackRecord } from '../data/types';
-import { notify } from '../lib/notify';
+import { errText, notify } from '../lib/notify';
 import { currentUserId } from '../lib/requests';
 import { fetchTrackRecords, fmtStamp, reasonLabel, signOff, SLOT_META, slotHint, SUSPEND_AT, timeLeft } from '../lib/trust';
 import { colors, fonts, radius, space } from '../theme';
@@ -55,22 +55,21 @@ export function TrackRecordStats({ record, onNavy }: { record: TrackRecord; onNa
   );
   return (
     <Row gap={0} style={{ alignItems: 'flex-start' }}>
-      {stat(String(record.jobsCompleted), 'Jobs completed', 'check-decagram')}
+      {stat(String(record.jobsCompleted), 'Jobs done', 'check-decagram')}
       {stat(record.avgRating != null ? record.avgRating.toFixed(1) : 'New', record.ratingCount ? `${record.ratingCount} rating${record.ratingCount === 1 ? '' : 's'}` : 'No ratings yet', 'star')}
-      {stat(String(record.unresolvedReports), 'Unresolved reports', bad ? 'alert-circle' : 'shield-check-outline', bad)}
+      {stat(String(record.unresolvedReports), 'Not resolved', bad ? 'alert-circle' : 'shield-check-outline', bad)}
     </Row>
   );
 }
 
 /** Track record card with the "fixed reports don't count" footnote. */
 export function TrackRecordCard({ record, title = 'Track record on REVO' }: { record: TrackRecord; title?: string }) {
-  const first = record.name.split(' ')[0];
   return (
     <Card style={{ gap: 12 }}>
       <Row style={{ justifyContent: 'space-between' }}>
         <Label>{title}</Label>
-        <Pressable onPress={() => router.push('/fair')} hitSlop={8}>
-          <Text style={styles.link}>HOW IT WORKS</Text>
+        <Pressable onPress={() => router.push('/fair')} hitSlop={16}>
+          <Text style={styles.link}>How it works</Text>
         </Pressable>
       </Row>
       <TrackRecordStats record={record} />
@@ -80,10 +79,6 @@ export function TrackRecordCard({ record, title = 'Track record on REVO' }: { re
           <Text style={styles.warnText}>Suspended after {SUSPEND_AT} unresolved reports. Removed from the job board.</Text>
         </View>
       ) : null}
-      <Text style={styles.fine}>
-        From jobs done through REVO.{record.fixedReports ? ` ${first} fixed ${record.fixedReports} reported problem${record.fixedReports === 1 ? '' : 's'}.` : ''} Reports a
-        mechanic fixes don’t count against them.
-      </Text>
     </Card>
   );
 }
@@ -137,7 +132,6 @@ export function SignOffCard({ job, onSaved }: { job: JobRequest; onSaved: () => 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Preexisting>(job.preexisting ?? NONE);
   const [busy, setBusy] = useState<'none' | 'save' | null>(null);
-  const first = (job.acceptedName ?? 'your mechanic').split(' ')[0];
 
   const save = async (p: Preexisting, which: 'none' | 'save') => {
     setBusy(which);
@@ -146,7 +140,7 @@ export function SignOffCard({ job, onSaved }: { job: JobRequest; onSaved: () => 
       setEditing(false);
       onSaved();
     } catch (e) {
-      notify('Could not save', e instanceof Error ? e.message : 'Try again.');
+      notify('Couldn’t save', errText(e));
     } finally {
       setBusy(null);
     }
@@ -156,21 +150,20 @@ export function SignOffCard({ job, onSaved }: { job: JobRequest; onSaved: () => 
     return (
       <Card style={{ gap: 10 }}>
         <Row style={{ justifyContent: 'space-between' }}>
-          <Label>Before the job, you said</Label>
+          <Label>Already wrong</Label>
           {editable ? (
             <Pressable
-              hitSlop={8}
+              hitSlop={16}
               onPress={() => {
                 setDraft(job.preexisting ?? NONE);
                 setEditing(true);
               }}
             >
-              <Text style={styles.link}>EDIT</Text>
+              <Text style={styles.link}>Edit</Text>
             </Pressable>
           ) : null}
         </Row>
         <PreexistingList p={job.preexisting} />
-        <Text style={styles.fine}>{first} sees this before starting, so nobody is blamed for what was already there.</Text>
       </Card>
     );
   }
@@ -179,10 +172,10 @@ export function SignOffCard({ job, onSaved }: { job: JobRequest; onSaved: () => 
   return (
     <Card style={[{ gap: 12 }, styles.ask]}>
       <View style={{ gap: 4 }}>
-        <Text style={styles.askTitle}>ANYTHING ALREADY WRONG?</Text>
-        <Text style={styles.fine}>Tell {first} before they start. It protects you both if something shows up later.</Text>
+        <Text style={styles.askTitle}>Anything already wrong?</Text>
+        <Text style={styles.fine}>So nobody gets blamed for it later.</Text>
       </View>
-      <Button title="None of these" icon="check" variant="navy" loading={busy === 'none'} disabled={!!busy} onPress={() => save(NONE, 'none')} />
+      <Button title="None of these" variant="outline" loading={busy === 'none'} disabled={!!busy} onPress={() => save(NONE, 'none')} />
       <View style={{ gap: 8 }}>
         {PREEXISTING.map((x) => {
           const on = draft[x.key];
@@ -249,7 +242,7 @@ export function ProofPhotos({ photos, service, kinds = ['before', 'after'] }: { 
         if (!slots.length) return null;
         return (
           <View key={kind} style={{ gap: 8 }}>
-            <Text style={styles.kicker}>{kind === 'before' ? 'BEFORE' : 'AFTER'}</Text>
+            <Text style={styles.kicker}>{kind === 'before' ? 'Before' : 'After'}</Text>
             <View style={styles.grid}>
               {slots.map((slot) => (
                 <PhotoTile key={slot} photo={latest[slot]} label={slot === 'main_part' ? slotHint(service, slot) : (SLOT_META[slot]?.label ?? slot)} />
@@ -284,7 +277,7 @@ export function usePhotoPicker() {
       const uri = await pickMedia('images', from === 'camera' ? 'camera' : 'library');
       if (uri) onPicked(uri);
     } catch (e) {
-      notify('Could not add the photo', e instanceof Error ? e.message : 'Try another option.');
+      notify('Couldn’t add the photo', errText(e));
     }
   };
   const ask = (onPicked: (uri: string) => void) => {
@@ -307,10 +300,10 @@ export function usePhotoPicker() {
 // ---------- reports ----------
 
 const STATUS_TEXT: Record<JobReport['status'], { label: string; tone: 'brick' | 'cream' | 'navy' }> = {
-  reported: { label: 'WAITING ON MECHANIC', tone: 'cream' },
-  responded: { label: 'MECHANIC RESPONDED', tone: 'cream' },
-  fixed: { label: 'FIXED', tone: 'navy' },
-  unresolved: { label: 'UNRESOLVED', tone: 'brick' },
+  reported: { label: 'Waiting for a reply', tone: 'cream' },
+  responded: { label: 'Replied', tone: 'cream' },
+  fixed: { label: 'Fixed', tone: 'navy' },
+  unresolved: { label: 'Not resolved', tone: 'brick' },
 };
 
 const outcomeText = (o: NonNullable<JobReport['outcome']>, who: string) =>
@@ -361,7 +354,7 @@ export function ReportThread({
 
       {report.response ? (
         <View style={styles.response}>
-          <Text style={styles.kicker}>{me ? 'YOUR' : `${first.toUpperCase()}’S`} RESPONSE</Text>
+          <Text style={styles.kicker}>{me ? 'Your' : `${first}’s`} reply</Text>
           <Text style={styles.body}>{report.response}</Text>
           {report.respondedAt ? <Text style={styles.fine}>{fmtStamp(report.respondedAt)}</Text> : null}
           <PhotoStrip photos={responsePhotos} />
@@ -372,7 +365,7 @@ export function ReportThread({
         <Row gap={6}>
           <Icon name="timer-sand" size={15} color={colors.ink} />
           <Text style={styles.body}>
-            {who} {me ? 'have' : 'has'} until {fmtStamp(report.respondBy)} to respond ({timeLeft(report.respondBy)}).{me ? ' No response counts as unresolved.' : ''}
+            {who} {me ? 'have' : 'has'} until {fmtStamp(report.respondBy)} to reply ({timeLeft(report.respondBy)}).{me ? '' : ''}
           </Text>
         </Row>
       ) : null}
@@ -394,7 +387,7 @@ export function ReportThread({
 export function FastForward({ busy, onPress }: { busy: boolean; onPress: () => void }) {
   return (
     <View style={styles.demo}>
-      <Text style={styles.kicker}>DEMO</Text>
+      <Text style={styles.kicker}>Demo</Text>
       <Button title="Skip 48 hours" variant="ghost" icon="fast-forward" small loading={busy} onPress={onPress} />
     </View>
   );
@@ -404,15 +397,15 @@ const styles = StyleSheet.create({
   demo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.line, borderRadius: radius.md, paddingLeft: space.md },
   statBig: { fontFamily: fonts.extrabold, fontSize: 18 },
   statSmall: { fontFamily: fonts.medium, fontSize: 11, textAlign: 'center' },
-  link: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 0.8, color: colors.brick },
+  link: { fontFamily: fonts.bold, fontSize: 14, color: colors.brick },
   title: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink },
   body: { flexShrink: 1, fontFamily: fonts.medium, fontSize: 14, lineHeight: 20, color: colors.ink },
   fine: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 18, color: colors.muted },
-  kicker: { fontFamily: fonts.bold, fontSize: 10.5, letterSpacing: 1, color: colors.muted },
+  kicker: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.muted },
   warn: { flexDirection: 'row', gap: 8, backgroundColor: colors.creamDeep, borderRadius: radius.md, padding: space.md, borderLeftWidth: 3, borderLeftColor: colors.brick },
   warnText: { flex: 1, fontFamily: fonts.medium, fontSize: 13, lineHeight: 18, color: colors.ink },
-  ask: { borderWidth: 2, borderColor: colors.ink },
-  askTitle: { fontFamily: fonts.display, fontSize: 15, color: colors.ink },
+  ask: {},
+  askTitle: { fontFamily: fonts.bold, fontSize: 17, color: colors.ink },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderColor: colors.line, borderRadius: radius.md, paddingHorizontal: space.md, minHeight: 48 },
   toggleOn: { backgroundColor: colors.ink, borderColor: colors.ink },
   toggleText: { flex: 1, fontFamily: fonts.semibold, fontSize: 14, color: colors.ink },
@@ -422,7 +415,7 @@ const styles = StyleSheet.create({
   tileEmpty: { alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.line },
   tileLabel: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.ink },
   tileTime: { fontFamily: fonts.medium, fontSize: 11, color: colors.muted },
-  pill: { borderRadius: radius.pill, paddingHorizontal: 10, height: 24, justifyContent: 'center' },
-  pillText: { fontFamily: fonts.bold, fontSize: 10, letterSpacing: 0.8 },
+  pill: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5, justifyContent: 'center' },
+  pillText: { fontFamily: fonts.bold, fontSize: 12.5 },
   response: { backgroundColor: colors.surface, borderRadius: radius.md, padding: space.md, gap: 6 },
 });

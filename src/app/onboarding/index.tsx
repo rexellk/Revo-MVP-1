@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StickyFooter, TopBar } from '../../components/layout';
 import { pickMedia, StepHeader } from '../../components/onboarding';
 import { Avatar, Button, Chip, Field, Icon, Label } from '../../components/ui';
@@ -8,12 +8,14 @@ import { MAKES, MAKE_ORDER, SERVICES, SERVICE_ORDER } from '../../data/mock';
 import type { MakeId, ServiceId } from '../../data/types';
 import { saveRevivorProfile } from '../../lib/verification';
 import { useStore } from '../../store';
+import { errText, notify } from '../../lib/notify';
 import { colors, fonts, radius, shadow, space } from '../../theme';
 
 const RADII = [5, 10, 15, 25];
 
 export default function OnboardingProfile() {
   const create = useStore((s) => s.createRevivorProfile);
+  const setRole = useStore((s) => s.setRole);
   const phone = useStore((s) => s.phone);
   const [saving, setSaving] = useState(false);
   const [photo, setPhoto] = useState<string | undefined>();
@@ -35,9 +37,24 @@ export default function OnboardingProfile() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <TopBar title="Become a Revivor" />
+      <TopBar
+        title="Become a mechanic"
+        right={
+          <Pressable
+            onPress={() => {
+              setRole('driver');
+              router.replace('/driver');
+            }}
+            style={{ width: 44, height: 44, alignItems: 'flex-end', justifyContent: 'center' }}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          >
+            <Icon name="close" size={24} />
+          </Pressable>
+        }
+      />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-        <StepHeader step={1} total={3} title="YOUR PROFILE" body="Drivers decide who to trust from this page. Real photo, real name, real experience." />
+        <StepHeader step={1} total={2} title="Your profile" body="This is what drivers see." />
 
         <Pressable onPress={async () => setPhoto((await pickMedia()) ?? photo)} style={styles.photoRow}>
           {photo ? (
@@ -134,7 +151,7 @@ export default function OnboardingProfile() {
               create(draft);
               router.push('/onboarding/evidence');
             } catch (e) {
-              Alert.alert('Could not save your profile', e instanceof Error ? e.message : 'Check your connection and try again.');
+              notify('Couldn’t save your profile', errText(e));
             } finally {
               setSaving(false);
             }
@@ -165,7 +182,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 14,
-    height: 44,
+    minHeight: 44,
     borderRadius: radius.md,
     borderWidth: 1.5,
     borderColor: colors.ink,

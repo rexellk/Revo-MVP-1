@@ -11,6 +11,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ToastHost } from '../components/layout';
 import { colors } from '../theme';
 
 export default function RootLayout() {
@@ -30,11 +31,7 @@ export default function RootLayout() {
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Screen name="index" options={{ contentStyle: { backgroundColor: colors.navyDeep } }} />
-        <Stack.Screen name="credential" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="review/[jobId]" options={{ presentation: 'modal' }} />
         <Stack.Screen name="listing/new" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="intake/[revivorId]" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="repair-order/new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="credential-upload" options={{ presentation: 'modal' }} />
         <Stack.Screen name="request/new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="request/[id]" />
@@ -42,6 +39,7 @@ export default function RootLayout() {
         <Stack.Screen name="job/[id]" />
         <Stack.Screen name="fair" options={{ presentation: 'modal' }} />
       </Stack>
+      <ToastHost />
     </SafeAreaProvider>
   );
 }

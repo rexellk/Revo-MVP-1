@@ -1,33 +1,26 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { track } from '../../analytics';
-import { StickyFooter, TopBar } from '../../components/layout';
+import { ErrorCard, Missing, Skeleton, StickyFooter, TopBar } from '../../components/layout';
 import { FastForward, PreexistingList, ProofPhotos, ReportThread, SignOffCard, TrackRecordStats, useTrackRecord } from '../../components/proof';
-import { PaymentCard } from '../../components/payment';
+import { canConfirm, needsCard, PaymentCard } from '../../components/payment';
 import { carText, WindowLines } from '../../components/requests';
-import { Avatar, Button, Card, Divider, EmptyState, Icon, Label, NavyCard, Row, type IconName } from '../../components/ui';
+import { Avatar, Button, Card, Icon, Label, NavyCard, Row } from '../../components/ui';
 import { SERVICES } from '../../data/mock';
 import type { JobPayment, JobRequest } from '../../data/types';
-import { confirmAsk, notify } from '../../lib/notify';
-import { cancelJob, fetchPayment, syncPayment } from '../../lib/payments';
-import { demoAccept, fetchRequest, fmtWindow } from '../../lib/requests';
+import { confirmAsk, errText, notify, toast } from '../../lib/notify';
+import { cancelJob, confirmJobPayment, fetchPayment, fmtMoney, holdPayment, syncPayment } from '../../lib/payments';
+import { cancelRequest, demoAccept, fetchRequest, fmtWindow } from '../../lib/requests';
 import { confirmFix, daysLeftToReport, fastForwardReport, fetchJobProof, fmtStamp, rateJob, type JobProof } from '../../lib/trust';
+import { goBack } from '../../lib/nav';
 import { useStore } from '../../store';
-import { colors, fonts, radius, space } from '../../theme';
+import { colors, fonts, space } from '../../theme';
 
 const POLL_WAITING_MS = 3000;
 const POLL_MS = 6000;
 /** DEMO ONLY: if no real Revivor accepts within this time, a seeded Revivor accepts (database function). */
 const DEMO_ACCEPT_MS = 6000;
-
-const TITLES: Record<JobRequest['status'], string> = {
-  open: 'Finding a mechanic',
-  accepted: 'Mechanic confirmed',
-  in_progress: 'Job in progress',
-  completed: 'Job done',
-  cancelled: 'Job request',
-};
 
 /** Driver: one job, from "Waiting for a mechanic" to "Job done" with photo proof and problem reports. */
 export default function RequestStatus() {
@@ -38,20 +31,23 @@ export default function RequestStatus() {
   const [payment, setPayment] = useState<JobPayment | null>(null);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const demo = useStore((x) => x.demoTools);
 
   const load = useCallback(async () => {
     try {
       const r = await fetchRequest(id);
       if (!r) return setMissing(true);
       setReq(r);
+      setError(null);
       if (r.status !== 'open') {
         const [p, pay] = await Promise.all([fetchJobProof(id), fetchPayment(id)]);
         setProof(p);
         // Back from Stripe Checkout (or still on it): ask the server whether the card is held yet.
         setPayment(pay?.status === 'pending' ? ((await syncPayment(id).catch(() => null)) ?? pay) : pay);
       }
-    } catch {
-      // Keep showing the last state; the next poll retries.
+    } catch (e) {
+      setError(errText(e));
     }
   }, [id]);
 
@@ -81,108 +77,118 @@ export default function RequestStatus() {
       await fn();
       await load();
     } catch (e) {
-      notify(failTitle, e instanceof Error ? e.message : 'Try again.');
+      notify(failTitle, errText(e));
     } finally {
       setBusy(null);
     }
   };
 
-  const done = () => {
-    router.back();
-    requestAnimationFrame(() => router.navigate('/driver/jobs'));
-  };
-
   if (missing) {
-    return (
-      <View style={styles.screen}>
-        <TopBar title="Job request" back hideSwitch />
-        <EmptyState icon="clipboard-remove-outline" title="Request not found" body="It may have been cancelled." />
-      </View>
-    );
+    return <Missing title="Job not found" body="It may have been cancelled. Your other jobs are in Jobs." />;
   }
   if (!req) {
     return (
-      <View style={[styles.screen, { alignItems: 'center', justifyContent: 'center' }]}>
-        <ActivityIndicator color={colors.brick} />
+      <View style={styles.screen}>
+        <TopBar title="Your job" back />
+        <View style={{ padding: space.lg, gap: space.lg }}>{error ? <ErrorCard text={error} onRetry={load} /> : <Skeleton count={3} />}</View>
       </View>
     );
   }
 
   const s = SERVICES[req.service];
-  const name = req.acceptedName ?? 'Your Revivor';
+  const name = req.acceptedName ?? 'Your mechanic';
   const first = name.split(' ')[0];
   // DEMO: the seeded accounts share names with the sample profiles, which have the full profile screen.
   const profile = revivors.find((x) => x.name === req.acceptedName);
   const { report, photos } = proof;
   const canReport = req.status === 'completed' && !report && !!req.completedAt && daysLeftToReport(req.completedAt) > 0;
 
+  const held = payment?.status === 'held';
+  const cancel = async () => {
+    const ok = await confirmAsk(
+      'Cancel this job?',
+      held ? 'The hold on your card is released. You won’t be charged.' : 'You won’t be charged.',
+      'Cancel job',
+      'Keep it',
+    );
+    if (!ok) return;
+    run(
+      'cancel',
+      async () => {
+        if (waiting) await cancelRequest(req.id);
+        else await cancelJob(req.id);
+        track(waiting ? 'request_cancelled' : 'job_cancelled', { held });
+        toast(held ? 'Cancelled. You weren’t charged.' : 'Job cancelled.');
+        if (waiting) goBack();
+      },
+      'Couldn’t cancel',
+    );
+  };
+  const addCard = () => run('hold', () => holdPayment(req.id).then(() => track('payment_hold_started')), 'Couldn’t open the card screen');
+  const confirm = () =>
+    run(
+      'confirm',
+      async () => {
+        await confirmJobPayment(req.id);
+        track('job_confirmed_paid');
+        toast(`You’re all set. ${first} has been paid.`);
+      },
+      'Payment didn’t go through',
+    );
+  const time =
+    req.status === 'accepted' && req.acceptedWindow
+      ? `Arrives ${fmtWindow(req.acceptedWindow)}`
+      : req.status === 'in_progress' && req.startedAt
+        ? `Started ${fmtStamp(req.startedAt)}`
+        : req.completedAt
+          ? `Finished ${fmtStamp(req.completedAt)}`
+          : '';
+
   return (
-    <View style={styles.screen}>
-      <TopBar title={TITLES[req.status]} back hideSwitch />
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 40 }}>
+    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <TopBar title={s.name} back />
+      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        {error ? <ErrorCard text={error} onRetry={load} /> : null}
         {waiting ? (
-          <Card style={{ alignItems: 'center', gap: 12, paddingVertical: space.xxl }}>
+          <Card style={styles.center}>
             <ActivityIndicator size="large" color={colors.brick} />
-            <Text style={styles.bigTitle}>WAITING FOR A MECHANIC</Text>
-            <Text style={[styles.fine, { textAlign: 'center' }]}>
-              Verified Revivors near {req.location} can see your job. The first to accept arrives within your window.
-            </Text>
+            <Text style={styles.bigTitle}>Finding your mechanic</Text>
+            <Text style={[styles.fine, { textAlign: 'center' }]}>We’ll show them here as soon as one accepts.</Text>
           </Card>
         ) : req.status === 'cancelled' ? (
-          <Card style={{ alignItems: 'center', gap: 8, paddingVertical: space.xl }}>
-            <Icon name="close-circle-outline" size={32} color={colors.muted} />
-            <Text style={styles.bigTitle}>JOB CANCELLED</Text>
-            <Text style={[styles.fine, { textAlign: 'center' }]}>You cancelled before the job was done.</Text>
+          <Card style={styles.center}>
+            <Text style={styles.bigTitle}>Job cancelled</Text>
           </Card>
         ) : (
-          <NavyCard style={{ alignItems: 'center', gap: 12, paddingVertical: space.xxl }}>
-            <View style={styles.badge}>
-              <Icon name={req.status === 'in_progress' ? 'wrench' : 'check-bold'} size={22} color={colors.brick} />
-            </View>
-            <Text style={[styles.bigTitle, { color: colors.cream }]}>
-              {req.status === 'accepted' ? 'YOUR MECHANIC IS CONFIRMED' : req.status === 'in_progress' ? 'WORK IN PROGRESS' : 'JOB DONE'}
-            </Text>
-            <Avatar initials={first.slice(0, 1)} tone={colors.brick} uri={req.acceptedPhotoUrl ?? undefined} size={96} ring />
-            <Text style={styles.name}>{name}</Text>
-            <View style={styles.arrive}>
-              <Icon name="clock-outline" size={16} color={colors.ink} />
-              <Text style={styles.arriveText}>
-                {req.status === 'accepted' && req.acceptedWindow
-                  ? `Arriving between ${fmtWindow(req.acceptedWindow)}`
-                  : req.status === 'in_progress' && req.startedAt
-                    ? `Started ${fmtStamp(req.startedAt)}`
-                    : req.completedAt
-                      ? `Finished ${fmtStamp(req.completedAt)}`
-                      : ''}
+          <Pressable disabled={!profile} onPress={() => profile && router.push(`/revivors/${profile.id}`)} accessibilityRole="button" accessibilityLabel={`${name}, see profile`}>
+            <NavyCard style={styles.center}>
+              <Avatar initials={first.slice(0, 1)} tone={colors.brick} uri={req.acceptedPhotoUrl ?? undefined} size={88} ring />
+              <Text style={[styles.bigTitle, { color: colors.cream }]}>
+                {req.status === 'accepted' ? `${first} is your mechanic` : req.status === 'in_progress' ? `${first} is working on it` : 'All done'}
               </Text>
-            </View>
-            {record ? (
-              <View style={styles.record}>
-                <TrackRecordStats record={record} onNavy />
-              </View>
-            ) : null}
-          </NavyCard>
+              <Text style={styles.time}>{time}</Text>
+              {record ? (
+                <View style={styles.record}>
+                  <TrackRecordStats record={record} onNavy />
+                </View>
+              ) : null}
+              {profile ? (
+                <Row gap={2}>
+                  <Text style={styles.see}>See profile</Text>
+                  <Icon name="chevron-right" size={18} color={colors.mutedOnNavy} />
+                </Row>
+              ) : null}
+            </NavyCard>
+          </Pressable>
         )}
 
-        {!waiting ? <PaymentCard job={req} payment={payment} role="driver" onChanged={load} /> : null}
+        {!waiting ? <PaymentCard job={req} payment={payment} role="driver" /> : null}
+        {req.status === 'accepted' ? <SignOffCard job={req} onSaved={load} /> : null}
 
-        {req.status === 'accepted' ? (
-          <>
-            <SignOffCard job={req} onSaved={load} />
-            <Card style={{ gap: 4 }}>
-              <Label>Checked by the REVO team</Label>
-              <Check icon="card-account-details-outline" title="ID verified" detail="Government ID matched to a selfie" />
-              <Check icon="certificate-outline" title="ASE certified" detail="ASE certificate reviewed by the REVO team" />
-              {record?.stateCertified ? <Check icon="card-bulleted-outline" title="Michigan certified mechanic" detail="State certification on file" /> : null}
-            </Card>
-          </>
-        ) : null}
-
-        {req.status === 'in_progress' ? (
+        {req.status === 'in_progress' && photos.length ? (
           <Card style={{ gap: 12 }}>
-            <Label>Photo proof so far</Label>
+            <Label>Before photos</Label>
             <ProofPhotos photos={photos} service={req.service} kinds={['before']} />
-            <Text style={styles.fine}>{first} adds the after photos before finishing. You’ll see them all here.</Text>
           </Card>
         ) : null}
 
@@ -192,158 +198,88 @@ export default function RequestStatus() {
               <ReportThread report={report} photos={photos} mechanicName={name}>
                 {report.status === 'responded' ? (
                   <View style={{ gap: 8 }}>
-                    <Button
-                      title="It’s fixed"
-                      icon="check"
-                      loading={busy === 'fixed'}
-                      disabled={!!busy}
-                      onPress={() => run('fixed', () => confirmFix(report.id, true), 'Could not confirm')}
-                    />
+                    <Button title="It’s fixed" loading={busy === 'fixed'} disabled={!!busy} variant={canConfirm(req, payment) ? 'outline' : 'primary'} onPress={() => run('fixed', () => confirmFix(report.id, true), 'Couldn’t save')} />
                     <Button
                       title="Still not fixed"
-                      variant="outline"
+                      variant="ghost"
                       loading={busy === 'notfixed'}
                       disabled={!!busy}
                       onPress={async () => {
-                        const ok = await confirmAsk('Mark as not fixed?', `This report becomes unresolved and shows on ${first}’s public record.`, 'Not fixed');
-                        if (ok) run('notfixed', () => confirmFix(report.id, false), 'Could not update');
+                        if (await confirmAsk('Still not fixed?', `This shows on ${first}’s public record.`, 'Not fixed')) run('notfixed', () => confirmFix(report.id, false), 'Couldn’t save');
                       }}
                     />
                   </View>
                 ) : null}
-                {report.status === 'reported' ? <FastForward busy={busy === 'ff'} onPress={() => run('ff', () => fastForwardReport(report.id), 'Could not fast-forward')} /> : null}
+                {demo && report.status === 'reported' ? <FastForward busy={busy === 'ff'} onPress={() => run('ff', () => fastForwardReport(report.id), 'Couldn’t skip ahead')} /> : null}
               </ReportThread>
             ) : null}
-
-            <Card style={{ gap: 12 }}>
-              <Label>Photo proof</Label>
-              <ProofPhotos photos={photos} service={req.service} />
-              <Text style={styles.fine}>Timestamped by REVO. Only you and {first} can see these.</Text>
-            </Card>
-
+            {photos.some((x) => x.kind === 'before' || x.kind === 'after') ? (
+              <Card style={{ gap: 12 }}>
+                <Label>Photos from {first}</Label>
+                <ProofPhotos photos={photos} service={req.service} />
+              </Card>
+            ) : null}
             <Card style={{ gap: 10 }}>
-              <Label>{req.rating ? 'Your rating' : `Rate ${first}`}</Label>
-              <Row gap={6}>
+              <Label>{req.rating ? 'Your rating' : `How did ${first} do?`}</Label>
+              <Row gap={0}>
                 {[1, 2, 3, 4, 5].map((n) => (
                   <Pressable
                     key={n}
-                    hitSlop={6}
+                    style={styles.star}
                     disabled={!!busy}
-                    onPress={() => run('rate', () => rateJob(req.id, n).then(() => track('job_rated', { stars: n })), 'Could not save your rating')}
+                    onPress={() => run('rate', () => rateJob(req.id, n).then(() => track('job_rated', { stars: n })), 'Couldn’t save your rating')}
+                    accessibilityRole="button"
                     accessibilityLabel={`${n} star${n === 1 ? '' : 's'}`}
                   >
-                    <Icon name={(req.rating ?? 0) >= n ? 'star' : 'star-outline'} size={32} color={colors.brick} />
+                    <Icon name={(req.rating ?? 0) >= n ? 'star' : 'star-outline'} size={34} color={colors.brick} />
                   </Pressable>
                 ))}
               </Row>
-              <Text style={styles.fine}>Counts toward {first}’s average rating on REVO.</Text>
             </Card>
-
-            {canReport ? (
-              <Card style={{ gap: 10 }}>
-                <Label>Something wrong after the job?</Label>
-                <Text style={styles.body}>
-                  Report it to {first} first. They get 48 hours to make it right. You have {daysLeftToReport(req.completedAt!)} day
-                  {daysLeftToReport(req.completedAt!) === 1 ? '' : 's'} left to report.
-                </Text>
-                <Button title="Report a problem" variant="outline" icon="flag-outline" onPress={() => router.push({ pathname: '/report/[jobId]', params: { jobId: req.id } })} />
-              </Card>
-            ) : null}
           </>
         ) : null}
 
-        {req.status === 'in_progress' && req.preexisting ? (
-          <Card style={{ gap: 10 }}>
-            <Label>Before the job, you said</Label>
-            <PreexistingList p={req.preexisting} />
-          </Card>
-        ) : null}
-
-        <Card style={{ gap: 12 }}>
-          <Label>Your job</Label>
-          <Row gap={10}>
-            <Icon name={s.icon as never} size={22} color={colors.brick} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.title}>{s.name}</Text>
-              <Text style={styles.fine}>{carText(req)}</Text>
-            </View>
-          </Row>
-          <Divider />
-          <Row gap={8}>
-            <Icon name="map-marker-outline" size={16} color={colors.muted} />
-            <Text style={styles.body}>
-              {req.location}
-              {req.locationNote ? ` · ${req.locationNote}` : ''}
-            </Text>
-          </Row>
+        <Card style={{ gap: 10 }}>
+          <Text style={styles.title}>{carText(req)}</Text>
+          <Text style={styles.fine}>
+            {req.location}
+            {req.locationNote ? ` · ${req.locationNote}` : ''}
+          </Text>
           {waiting ? <WindowLines windows={req.windows} /> : null}
+          {req.status !== 'accepted' && req.preexisting ? <PreexistingList p={req.preexisting} /> : null}
         </Card>
 
-        {req.status === 'accepted' || req.status === 'in_progress' ? (
-          <Button
-            title="Cancel job"
-            variant="ghost"
-            loading={busy === 'cancel'}
-            disabled={!!busy}
-            onPress={async () => {
-              const held = payment?.status === 'held';
-              const ok = await confirmAsk(
-                'Cancel this job?',
-                held ? 'The hold on your card is released. You won’t be charged.' : `${first} will be told the job is off.`,
-                'Cancel job',
-                'Keep it',
-              );
-              if (ok) run('cancel', () => cancelJob(req.id).then(() => track('job_cancelled', { held })), 'Could not cancel');
-            }}
-          />
+        {canReport ? <Button title="Report a problem" variant="ghost" onPress={() => router.push({ pathname: '/report/[jobId]', params: { jobId: req.id } })} /> : null}
+        {waiting || req.status === 'accepted' || req.status === 'in_progress' ? (
+          <Button title="Cancel job" variant="ghost" loading={busy === 'cancel'} disabled={!!busy} onPress={cancel} />
         ) : null}
-
         <Pressable onPress={() => router.push('/fair')} style={styles.fair} accessibilityRole="button">
-          <Icon name="scale-balance" size={18} color={colors.ink} />
           <Text style={styles.fairText}>How REVO keeps it fair</Text>
-          <Icon name="chevron-right" size={18} color={colors.muted} />
         </Pressable>
       </ScrollView>
-      <StickyFooter>
-        {!waiting && req.status !== 'cancelled' && profile ? (
-          <Button
-            title={`View ${first}'s profile`}
-            variant="outline"
-            icon="account-outline"
-            style={{ marginBottom: 10 }}
-            onPress={() => router.push(`/revivors/${profile.id}`)}
-          />
-        ) : null}
-        <Button title="Done" variant={waiting ? 'outline' : 'primary'} onPress={done} />
-      </StickyFooter>
-    </View>
-  );
-}
-
-function Check({ icon, title, detail }: { icon: IconName; title: string; detail: string }) {
-  return (
-    <Row gap={12} style={{ paddingVertical: 8 }}>
-      <Icon name={icon} size={22} color={colors.ink} />
-      <View style={{ flex: 1 }}>
-        <Text style={styles.title}>{title}</Text>
-        <Text style={styles.fine}>{detail}</Text>
-      </View>
-      <Icon name="check-circle" size={20} color={colors.ink} />
-    </Row>
+      {needsCard(req, payment) && req.priceCents ? (
+        <StickyFooter>
+          <Button title={`Add card to hold ${fmtMoney(req.priceCents)}`} loading={busy === 'hold'} disabled={!!busy} onPress={addCard} />
+        </StickyFooter>
+      ) : canConfirm(req, payment) ? (
+        <StickyFooter>
+          <Button title="Confirm job" loading={busy === 'confirm'} disabled={!!busy} onPress={confirm} />
+        </StickyFooter>
+      ) : null}
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  bigTitle: { fontFamily: fonts.display, fontSize: 16, color: colors.ink, textAlign: 'center', letterSpacing: 0.5 },
-  badge: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.cream, alignItems: 'center', justifyContent: 'center' },
-  name: { fontFamily: fonts.extrabold, fontSize: 22, color: colors.cream },
-  arrive: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.cream, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 8 },
-  arriveText: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.ink },
-  record: { alignSelf: 'stretch', marginTop: 8, paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineOnNavy },
-  title: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink },
-  body: { flex: 1, fontFamily: fonts.medium, fontSize: 14, lineHeight: 20, color: colors.ink },
-  fine: { fontFamily: fonts.medium, fontSize: 12.5, color: colors.muted, lineHeight: 18 },
-  fair: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.creamDeep, borderRadius: radius.md, paddingHorizontal: space.md, height: 48 },
-  fairText: { flex: 1, fontFamily: fonts.bold, fontSize: 14, color: colors.ink },
+  center: { alignItems: 'center', gap: 12, paddingVertical: space.xxl },
+  bigTitle: { fontFamily: fonts.bold, fontSize: 22, color: colors.ink, textAlign: 'center' },
+  time: { fontFamily: fonts.semibold, fontSize: 16, color: colors.cream, textAlign: 'center' },
+  record: { alignSelf: 'stretch', marginTop: 4, paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineOnNavy },
+  see: { fontFamily: fonts.semibold, fontSize: 14, color: colors.mutedOnNavy },
+  title: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
+  fine: { fontFamily: fonts.medium, fontSize: 14.5, color: colors.muted, lineHeight: 20 },
+  star: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  fair: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  fairText: { fontFamily: fonts.semibold, fontSize: 14.5, color: colors.muted, textDecorationLine: 'underline' },
 });

@@ -1,12 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StickyFooter, TopBar } from '../components/layout';
 import { Banner, Body, Button, Display, Field, MarkTile, Row } from '../components/ui';
 import type { Role } from '../data/types';
-import { AUTH_MODE, currentPhone, DEMO_CODE, sendCode, toE164, verifyCode } from '../lib/auth';
+import { currentPhone, DEMO_CODE, sendCode, toE164, verifyCode } from '../lib/auth';
 import { enterRevivorSide } from '../lib/session';
 import { useStore } from '../store';
+import { errText, notify } from '../lib/notify';
 import { colors, fonts, space } from '../theme';
 
 // Supabase limits code requests to about one a minute per number; 30s keeps taps from erroring.
@@ -15,6 +16,7 @@ const RESTORE_TIMEOUT_MS = 6000;
 
 export default function SignIn() {
   const { role = 'driver' } = useLocalSearchParams<{ role?: Role }>();
+  const demo = useStore((s) => s.demoTools);
   const signIn = useStore((s) => s.signIn);
   const [step, setStep] = useState<'phone' | 'code'>('phone');
   const [phone, setPhone] = useState('');
@@ -35,7 +37,7 @@ export default function SignIn() {
 
   const formatted = digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : phone;
 
-  // After the phone is verified: drivers go to Browse; Revivors are routed from Supabase data.
+  // After the phone is verified: drivers go Home; mechanics are routed from Supabase data.
   async function finish(e164: string) {
     signIn(role, e164);
     if (role === 'driver') router.replace('/driver');
@@ -79,7 +81,7 @@ export default function SignIn() {
         await finish(toE164(digits));
       }
     } catch (e) {
-      Alert.alert(step === 'phone' ? 'Could not send the code' : 'Could not sign in', e instanceof Error ? e.message : 'Try again.');
+      notify(step === 'phone' ? 'Couldn’t send the code' : 'Couldn’t sign in', errText(e));
     } finally {
       setLoading(false);
     }
@@ -90,9 +92,9 @@ export default function SignIn() {
       await sendCode(toE164(digits));
       setCode('');
       setCooldown(RESEND_SECONDS);
-      Alert.alert('Code sent', AUTH_MODE === 'demo' ? `Prototype: no text is sent. The code is ${DEMO_CODE}.` : `We sent a new code to +1 ${formatted}.`);
+      notify('Code sent');
     } catch (e) {
-      Alert.alert('Could not resend the code', e instanceof Error ? e.message : 'Try again in a minute.');
+      notify('Couldn’t resend the code', errText(e));
     }
   }
 
@@ -106,18 +108,14 @@ export default function SignIn() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <TopBar back hideSwitch title={role === 'driver' ? 'Sign in' : 'Revivor sign in'} />
+      <TopBar back title={role === 'driver' ? 'Sign in' : 'Mechanic sign in'} />
       <View style={{ flex: 1, padding: space.lg, gap: space.xl }}>
         <MarkTile size={88} />
         {step === 'phone' ? (
           <>
             <View style={{ gap: 8 }}>
-              <Display>WHAT’S YOUR NUMBER?</Display>
-              <Body muted>
-                {role === 'driver'
-                  ? 'We text you a code. Your number stays hidden from Revivors unless you choose to share it.'
-                  : 'We text you a code. Drivers never see your number unless you choose to share it.'}
-              </Body>
+              <Display>What’s your number?</Display>
+              <Body muted>We’ll text you a code.</Body>
             </View>
             <Field
               label="Mobile number"
@@ -131,7 +129,7 @@ export default function SignIn() {
         ) : (
           <>
             <View style={{ gap: 8 }}>
-              <Display>ENTER THE CODE</Display>
+              <Display>Enter the code</Display>
               <Body muted>
                 Sent to <Text style={{ fontFamily: fonts.bold, color: colors.ink }}>+1 {formatted}</Text>
               </Body>
@@ -145,13 +143,9 @@ export default function SignIn() {
               autoFocus
               maxLength={6}
             />
-            <Banner
-              icon="information-outline"
-              tone="cream"
-              text={AUTH_MODE === 'demo' ? `Prototype: no text is sent. The code is ${DEMO_CODE}.` : 'Codes can take up to a minute to arrive.'}
-            />
+            {demo ? <Banner icon="information-outline" tone="cream" text={`Demo code: ${DEMO_CODE}`} /> : null}
             <Row style={{ justifyContent: 'space-between' }}>
-              <Pressable onPress={resend} disabled={cooldown > 0} hitSlop={8} accessibilityRole="button">
+              <Pressable onPress={resend} disabled={cooldown > 0} hitSlop={16} accessibilityRole="button">
                 <Text style={[styles.link, cooldown > 0 && { color: colors.muted }]}>
                   {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'}
                 </Text>
@@ -161,7 +155,7 @@ export default function SignIn() {
                   setStep('phone');
                   setCode('');
                 }}
-                hitSlop={8}
+                hitSlop={16}
                 accessibilityRole="button"
               >
                 <Text style={styles.link}>Change number</Text>

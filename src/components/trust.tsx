@@ -1,24 +1,24 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { MAKES, SERVICES } from '../data/mock';
-import type { MakeId, Review, Revivor, ServiceId, Verification } from '../data/types';
-import { credentialRecord, credentialVerified, fmtLongDate, isVerified, priceText, ratingOf, type Credential } from '../store';
+import type { MakeId, Review, Revivor, Verification } from '../data/types';
+import { credentialRecord, credentialVerified, fmtLongDate, type Credential } from '../store';
 import { colors, fonts, radius, space } from '../theme';
-import { Avatar, Body, Card, Icon, Row, Stars, type IconName } from './ui';
+import { Body, Icon, Row, Stars, type IconName } from './ui';
 
 export const CHECK_META: Record<Verification['type'], { title: string; icon: IconName }> = {
   id: { title: 'Identity', icon: 'card-account-details-outline' },
   ase: { title: 'ASE certification', icon: 'certificate-outline' },
-  state: { title: 'State certification (Michigan)', icon: 'card-bulleted-outline' },
+  state: { title: 'Michigan mechanic license', icon: 'card-bulleted-outline' },
   phone: { title: 'Phone', icon: 'cellphone-check' },
 };
 
-/** Compact pill used on cards: shield + "VERIFIED · ID + ASE" */
+/** Compact pill used on cards: shield + "Verified" */
 export function VerifiedBadge({ verified, onNavy }: { verified: boolean; onNavy?: boolean }) {
   if (!verified)
     return (
       <View style={[s.badge, { backgroundColor: colors.creamDeep }]}>
         <Icon name="shield-alert-outline" size={12} color={colors.muted} />
-        <Text style={[s.badgeText, { color: colors.muted }]}>NOT VERIFIED</Text>
+        <Text style={[s.badgeText, { color: colors.muted }]}>Not verified</Text>
       </View>
     );
   const bg = onNavy ? colors.cream : colors.ink;
@@ -26,7 +26,7 @@ export function VerifiedBadge({ verified, onNavy }: { verified: boolean; onNavy?
   return (
     <View style={[s.badge, { backgroundColor: bg }]}>
       <Icon name="shield-check" size={12} color={fg} />
-      <Text style={[s.badgeText, { color: fg }]}>VERIFIED · ID + ASE</Text>
+      <Text style={[s.badgeText, { color: fg }]}>Verified</Text>
     </View>
   );
 }
@@ -34,16 +34,16 @@ export function VerifiedBadge({ verified, onNavy }: { verified: boolean; onNavy?
 export function NewBadge() {
   return (
     <View style={[s.badge, { backgroundColor: colors.brick }]}>
-      <Text style={[s.badgeText, { color: colors.cream }]}>NEW REVIVOR</Text>
+      <Text style={[s.badgeText, { color: colors.cream }]}>New</Text>
     </View>
   );
 }
 
 export function StatusPill({ status }: { status: Verification['status'] }) {
   const map = {
-    verified: { t: 'VERIFIED', bg: colors.ink, fg: colors.cream },
-    in_review: { t: 'IN REVIEW', bg: colors.creamDeep, fg: colors.ink },
-    not_started: { t: 'NOT STARTED', bg: 'transparent', fg: colors.muted },
+    verified: { t: 'Verified', bg: colors.ink, fg: colors.cream },
+    in_review: { t: 'In review', bg: colors.creamDeep, fg: colors.ink },
+    not_started: { t: 'Needed', bg: 'transparent', fg: colors.muted },
   }[status];
   return (
     <View style={[s.status, { backgroundColor: map.bg, borderColor: status === 'not_started' ? colors.line : map.bg }]}>
@@ -55,10 +55,10 @@ export function StatusPill({ status }: { status: Verification['status'] }) {
 /** Verified (ink) or Unconfirmed (outlined) pill for one credential. */
 export function CredentialPill({ verified, small }: { verified: boolean; small?: boolean }) {
   return (
-    <View style={[s.status, small && { height: 20 }, verified ? { backgroundColor: colors.ink, borderColor: colors.ink } : { backgroundColor: 'transparent', borderColor: colors.brick }]}>
+    <View style={[s.status, verified ? { backgroundColor: colors.ink, borderColor: colors.ink } : { backgroundColor: 'transparent', borderColor: colors.brick }]}>
       <Row gap={3}>
         <Icon name={verified ? 'check-decagram' : 'help-circle-outline'} size={11} color={verified ? colors.cream : colors.brick} />
-        <Text style={[s.badgeText, { color: verified ? colors.cream : colors.brick }]}>{verified ? 'VERIFIED' : 'UNCONFIRMED'}</Text>
+        <Text style={[s.badgeText, { color: verified ? colors.cream : colors.brick }]}>{verified ? 'Verified' : 'Unconfirmed'}</Text>
       </Row>
     </View>
   );
@@ -148,91 +148,6 @@ export function VerificationRow({ v, onPress }: { v: Verification; onPress?: () 
   );
 }
 
-export function RevivorCard({
-  r,
-  reviews,
-  service,
-  make,
-  onPress,
-}: {
-  r: Revivor;
-  reviews: Review[];
-  service: ServiceId | null;
-  make?: MakeId | null;
-  onPress: () => void;
-}) {
-  const { avg, count } = ratingOf(reviews, r.id);
-  const listing = service ? r.listings.find((l) => l.service === service) : r.listings[0];
-  return (
-    <Card onPress={onPress} style={{ gap: space.md }}>
-      <Row gap={14} style={{ alignItems: 'flex-start' }}>
-        <Avatar initials={r.initials} tone={r.avatarTone} uri={r.photoUri} size={60} />
-        <View style={{ flex: 1, gap: 5 }}>
-          <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <Text style={s.name}>{r.name}</Text>
-            {listing ? (
-              <View style={{ alignItems: 'flex-end' }}>
-                <Text style={s.price}>{priceText(listing)}</Text>
-                <Text style={s.priceSub}>{SERVICES[listing.service].short}</Text>
-              </View>
-            ) : null}
-          </Row>
-          <Row gap={6} style={{ flexWrap: 'wrap' }}>
-            <VerifiedBadge verified={isVerified(r)} />
-            {r.confirmedJobs === 0 ? <NewBadge /> : null}
-          </Row>
-          {count ? (
-            <Row gap={6}>
-              <Stars value={avg} size={13} />
-              <Text style={s.meta}>
-                {avg.toFixed(1)} ({count} verified review{count === 1 ? '' : 's'})
-              </Text>
-            </Row>
-          ) : (
-            <Text style={s.meta}>No reviews yet</Text>
-          )}
-          <Text style={s.meta}>
-            {r.confirmedJobs} confirmed REVO job{r.confirmedJobs === 1 ? '' : 's'} · {r.yearsExperience} yrs experience
-          </Text>
-          <MakeTags makes={r.specialties} highlight={make} max={3} />
-        </View>
-      </Row>
-      <Row style={s.cardFoot} gap={12}>
-        <Row gap={10} style={{ flex: 1, flexWrap: 'wrap' }}>
-          {(['ase', 'state'] as const).map((c) => (
-            <Row key={c} gap={4}>
-              <Icon
-                name={credentialVerified(r, c) ? 'check-decagram' : 'help-circle-outline'}
-                size={14}
-                color={credentialVerified(r, c) ? colors.ink : colors.brick}
-              />
-              <Text style={[s.meta, { color: credentialVerified(r, c) ? colors.ink : colors.brick }]}>
-                {c === 'ase' ? 'ASE' : 'State'} {credentialVerified(r, c) ? 'verified' : 'unconfirmed'}
-              </Text>
-            </Row>
-          ))}
-        </Row>
-        <Row gap={4}>
-          <Icon name="map-marker-outline" size={14} color={colors.muted} />
-          <Text style={s.meta}>{r.distanceMiles.toFixed(1)} mi</Text>
-        </Row>
-      </Row>
-    </Card>
-  );
-}
-
-/** Stand-in tile for a work photo when no real image is attached yet. */
-export function WorkPhotoTile({ caption, service, size }: { caption: string; service: ServiceId; size: number }) {
-  return (
-    <View style={[s.photo, { width: size, height: size }]}>
-      <Icon name={SERVICES[service].icon as IconName} size={size * 0.32} color={colors.cream} />
-      <Text numberOfLines={2} style={s.photoCaption}>
-        {caption}
-      </Text>
-    </View>
-  );
-}
-
 export function ReviewItem({ r }: { r: Review }) {
   return (
     <View style={{ gap: 6, paddingVertical: space.md }}>
@@ -243,7 +158,7 @@ export function ReviewItem({ r }: { r: Review }) {
       <Row gap={6}>
         <Icon name="check-decagram" size={13} color={colors.brick} />
         <Text style={s.vmeta}>
-          Confirmed job · {SERVICES[r.service].short} · {r.vehicle}
+          {SERVICES[r.service].short} · {r.vehicle}
         </Text>
       </Row>
       <Body style={{ fontSize: 14 }}>{r.text}</Body>
@@ -261,9 +176,9 @@ export function ReviewItem({ r }: { r: Review }) {
 }
 
 const s = StyleSheet.create({
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, height: 22, borderRadius: radius.pill, alignSelf: 'flex-start' },
-  badgeText: { fontFamily: fonts.bold, fontSize: 10, letterSpacing: 0.8 },
-  status: { paddingHorizontal: 8, height: 22, borderRadius: radius.pill, borderWidth: 1, justifyContent: 'center' },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill, alignSelf: 'flex-start' },
+  badgeText: { fontFamily: fonts.bold, fontSize: 12.5 },
+  status: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill, borderWidth: 1, justifyContent: 'center' },
   name: { fontFamily: fonts.bold, fontSize: 18, color: colors.ink },
   price: { fontFamily: fonts.extrabold, fontSize: 16, color: colors.ink },
   priceSub: { fontFamily: fonts.medium, fontSize: 11, color: colors.muted },

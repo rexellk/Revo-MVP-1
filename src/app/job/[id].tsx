@@ -1,15 +1,16 @@
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { track } from '../../analytics';
-import { StickyFooter, TopBar } from '../../components/layout';
+import { ErrorCard, Missing, Skeleton, StickyFooter, TopBar } from '../../components/layout';
 import { FastForward, PreexistingList, ProofPhotos, ReportThread, usePhotoPicker } from '../../components/proof';
 import { PaymentCard } from '../../components/payment';
 import { carText } from '../../components/requests';
-import { Button, Card, Divider, EmptyState, Field, Icon, Label, Row, Stars } from '../../components/ui';
+import { Button, Card, Divider, Field, Icon, Label, Row, Stars } from '../../components/ui';
 import { SERVICES } from '../../data/mock';
 import type { JobPayment, JobPhoto, JobRequest } from '../../data/types';
-import { confirmAsk, notify } from '../../lib/notify';
+import { confirmAsk, errText, notify, toast } from '../../lib/notify';
+import { goBack } from '../../lib/nav';
 import { fetchPayment } from '../../lib/payments';
 import { fetchRequest, fmtWindow } from '../../lib/requests';
 import {
@@ -26,11 +27,10 @@ import {
   startJob,
   type JobProof,
 } from '../../lib/trust';
+import { useStore } from '../../store';
 import { colors, fonts, radius, space } from '../../theme';
 
 const POLL_MS = 6000;
-
-const TITLES: Partial<Record<JobRequest['status'], string>> = { accepted: 'Accepted job', in_progress: 'Job in progress', completed: 'Job done' };
 
 /** Revivor: one accepted job. Before photos -> Start, after photos -> Finish, then answer any report. */
 export default function MechanicJob() {
@@ -39,6 +39,11 @@ export default function MechanicJob() {
   const [proof, setProof] = useState<JobProof>({ photos: [], report: null });
   const [missing, setMissing] = useState(false);
   const [payment, setPayment] = useState<JobPayment | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const demo = useStore((x) => x.demoTools);
+  // After a page reload, Back should lead to the mechanic side.
+  const setRole = useStore((x) => x.setRole);
+  useEffect(() => setRole('revivor'), [setRole]);
   const [busy, setBusy] = useState<string | null>(null);
   const [reply, setReply] = useState('');
   const [replyPhotos, setReplyPhotos] = useState<string[]>([]);
@@ -51,8 +56,9 @@ export default function MechanicJob() {
       setJob(j);
       setProof(p);
       setPayment(pay);
-    } catch {
-      // Keep the last state; the next poll retries.
+      setError(null);
+    } catch (e) {
+      setError(errText(e));
     }
   }, [id]);
 
@@ -71,7 +77,7 @@ export default function MechanicJob() {
       await load();
       return true;
     } catch (e) {
-      notify(failTitle, e instanceof Error ? e.message : 'Try again.');
+      notify(failTitle, errText(e));
       return false;
     } finally {
       setBusy(null);
@@ -79,17 +85,13 @@ export default function MechanicJob() {
   };
 
   if (missing) {
-    return (
-      <View style={styles.screen}>
-        <TopBar title="Job" back hideSwitch />
-        <EmptyState icon="clipboard-remove-outline" title="Job not found" body="It may have been cancelled." />
-      </View>
-    );
+    return <Missing title="Job not found" body="The driver may have cancelled it." />;
   }
   if (!job) {
     return (
-      <View style={[styles.screen, { alignItems: 'center', justifyContent: 'center' }]}>
-        <ActivityIndicator color={colors.brick} />
+      <View style={styles.screen}>
+        <TopBar title="Job" back />
+        <View style={{ padding: space.lg }}>{error ? <ErrorCard text={error} onRetry={load} /> : <Skeleton count={3} />}</View>
       </View>
     );
   }
@@ -107,13 +109,13 @@ export default function MechanicJob() {
 
   const addPhoto = (slot: string) =>
     picker.ask((uri) =>
-      run(`photo-${slot}`, () => addJobPhoto(job.id, phase!, slot, uri).then(() => track('job_photo_added', { kind: phase, slot })), 'Could not add the photo'),
+      run(`photo-${slot}`, () => addJobPhoto(job.id, phase!, slot, uri).then(() => track('job_photo_added', { kind: phase, slot })), 'Photo didn’t upload'),
     );
 
   const respond = async (decline: boolean) => {
     if (!report) return;
-    if (decline && !(await confirmAsk('Decline this report?', `It becomes unresolved and shows on your public record. 3 unresolved reports suspends your account.`, 'Decline'))) return;
-    const ok = await run(decline ? 'decline' : 'respond', () => respondToReport(job.id, report.id, reply.trim(), replyPhotos, decline), 'Could not send your response');
+    if (decline && !(await confirmAsk('Decline this report?', `It becomes unresolved and shows on your public record. Three unresolved reports suspend your account.`, 'Decline'))) return;
+    const ok = await run(decline ? 'decline' : 'respond', () => respondToReport(job.id, report.id, reply.trim(), replyPhotos, decline), 'Reply didn’t send');
     if (ok) {
       track('report_responded', { declined: decline, photos: replyPhotos.length });
       setReply('');
@@ -123,16 +125,14 @@ export default function MechanicJob() {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <TopBar title={TITLES[job.status] ?? 'Job'} back hideSwitch />
+      <TopBar title={s.name} back />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         <Card style={{ gap: 12 }}>
           <Row gap={10}>
             <Icon name={s.icon as never} size={24} color={colors.brick} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.title}>{s.name}</Text>
-              <Text style={styles.fine}>
-                {carText(job)} · {job.driverName}
-              </Text>
+              <Text style={styles.title}>{carText(job)}</Text>
+              <Text style={styles.fine}>{job.driverName}</Text>
             </View>
           </Row>
           <Divider />
@@ -153,14 +153,14 @@ export default function MechanicJob() {
           {job.completedAt ? <Text style={styles.fine}>Finished {fmtStamp(job.completedAt)}</Text> : null}
         </Card>
 
-        <PaymentCard job={job} payment={payment} role="mechanic" onChanged={load} />
+        <PaymentCard job={job} payment={payment} role="mechanic" />
 
         {report ? (
           <ReportThread report={report} photos={photos} mechanicName={job.acceptedName ?? ''} viewer="mechanic">
             {canRespond ? (
               <View style={{ gap: 10 }}>
                 <Divider />
-                <Text style={styles.kicker}>YOUR RESPONSE</Text>
+                <Text style={styles.kicker}>Your reply</Text>
                 <Field
                   multiline
                   placeholder={`Tell ${driverFirst} how you'll make it right, e.g. "Came back Tuesday and re-tightened the drain plug."`}
@@ -179,35 +179,29 @@ export default function MechanicJob() {
                     </Pressable>
                   ) : null}
                 </View>
-                <Button title="Send response" icon="send" disabled={!reply.trim() || !!busy} loading={busy === 'respond'} onPress={() => respond(false)} />
+                <Button title="Send reply" disabled={!reply.trim() || !!busy} loading={busy === 'respond'} onPress={() => respond(false)} />
                 <Button title="Decline" variant="ghost" disabled={!reply.trim() || !!busy} loading={busy === 'decline'} onPress={() => respond(true)} />
-                <Text style={styles.fine}>Write why if you decline. {driverFirst} confirms whether it’s fixed after you respond.</Text>
-                <FastForward busy={busy === 'ff'} onPress={() => run('ff', () => fastForwardReport(report.id), 'Could not fast-forward')} />
+                {demo ? <FastForward busy={busy === 'ff'} onPress={() => run('ff', () => fastForwardReport(report.id), 'Couldn’t skip ahead')} /> : null}
               </View>
             ) : null}
           </ReportThread>
         ) : null}
 
         <Card style={{ gap: 10 }}>
-          <Label>{driverFirst}’s sign-off: already wrong before you start</Label>
+          <Label>Already wrong, says {driverFirst}</Label>
           {job.preexisting ? (
             <PreexistingList p={job.preexisting} />
           ) : (
             <Row gap={8}>
               <Icon name="timer-sand" size={16} color={colors.muted} />
-              <Text style={styles.body}>{driverFirst} hasn’t answered yet. Walk around the car with them before you start.</Text>
+              <Text style={styles.body}>{driverFirst} hasn’t said yet.</Text>
             </Row>
           )}
         </Card>
 
         {phase ? (
           <Card style={{ gap: 12 }}>
-            <Label>{phase === 'before' ? 'Before you start' : 'Before you finish'}</Label>
-            <Text style={styles.fine}>
-              {phase === 'before'
-                ? `Required to start. ${driverFirst} sees every photo with its timestamp.`
-                : `Required to finish. ${driverFirst} sees these with the job.`}
-            </Text>
+            <Label>{phase === 'before' ? 'Photos before you start' : 'Photos before you finish'}</Label>
             {slots.map((slot) => (
               <SlotRow
                 key={slot}
@@ -225,7 +219,7 @@ export default function MechanicJob() {
 
         {job.status !== 'accepted' && photos.some((p) => p.kind === 'before' || p.kind === 'after') ? (
           <Card style={{ gap: 12 }}>
-            <Label>Photo proof</Label>
+            <Label>Photos</Label>
             <ProofPhotos photos={photos} service={job.service} kinds={job.status === 'in_progress' ? ['before'] : ['before', 'after']} />
           </Card>
         ) : null}
@@ -248,16 +242,17 @@ export default function MechanicJob() {
           ) : null}
           <Button
             title={phase === 'before' ? 'Start job' : 'Finish job'}
-            icon={phase === 'before' ? 'play' : 'flag-checkered'}
+           
             disabled={!allTaken || waitingOnPay || !!busy}
             loading={busy === 'step'}
             onPress={() =>
               run(
                 'step',
                 () => (phase === 'before' ? startJob(job.id) : finishJob(job.id)).then(() => track(phase === 'before' ? 'job_started' : 'job_finished', { service: job.service })),
-                phase === 'before' ? 'Could not start the job' : 'Could not finish the job',
+                phase === 'before' ? 'Couldn’t start' : 'Couldn’t finish',
               ).then((ok) => {
-                if (ok && phase === 'after') router.back();
+                if (ok) toast(phase === 'after' ? 'Nice work. The driver will confirm and pay.' : 'Job started.');
+                if (ok && phase === 'after') goBack();
               })
             }
           />
@@ -303,7 +298,7 @@ function SlotRow({
       ) : photo ? (
         <Row gap={4}>
           <Icon name="check-circle" size={20} color={colors.ink} />
-          <Text style={styles.retake}>RETAKE</Text>
+          <Text style={styles.retake}>Retake</Text>
         </Row>
       ) : (
         <Icon name="camera-plus-outline" size={22} color={colors.brick} />

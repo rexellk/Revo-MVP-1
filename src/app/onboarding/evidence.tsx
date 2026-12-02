@@ -1,12 +1,13 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StickyFooter, TopBar } from '../../components/layout';
 import { ASE_CERTS, isPdf, pickFile, pickMedia, showPhotoSourceSheetIOS, STATE_CERTS, StepHeader, type PhotoSource } from '../../components/onboarding';
 import { ActionSheet } from '../../components/sheet';
 import { Banner, Button, Card, Icon, Label, Row, type IconName } from '../../components/ui';
 import { submitVerification, uploadCredential } from '../../lib/verification';
 import { ME_ID, useStore } from '../../store';
+import { errText, notify } from '../../lib/notify';
 import { colors, fonts, radius, space } from '../../theme';
 
 export default function Evidence() {
@@ -17,7 +18,6 @@ export default function Evidence() {
   const [selfie, setSelfie] = useState<string | null>(null);
   const [certs, setCerts] = useState<{ name: string; fileName: string; uri: string }[]>([]);
   const [photos, setPhotos] = useState<string[]>([]);
-  const [video, setVideo] = useState<string | null>(null);
   const [certSheet, setCertSheet] = useState(false);
   const [stateCert, setStateCert] = useState<{ name: string; fileName: string; uri: string } | null>(null);
   const [stateSheet, setStateSheet] = useState(false);
@@ -31,7 +31,7 @@ export default function Evidence() {
       const uri = from === 'files' ? await pickFile(allowPdf) : await pickMedia('images', from);
       if (uri) onPicked(uri);
     } catch (e) {
-      Alert.alert('Could not add the photo', e instanceof Error ? e.message : 'Try another option.');
+      notify('Couldn’t add the photo', errText(e));
     }
   };
 
@@ -48,13 +48,13 @@ export default function Evidence() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <TopBar title="Become a Revivor" back hideSwitch />
+      <TopBar title="Become a mechanic" back />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: 40 }}>
         <StepHeader
           step={2}
-          total={3}
-          title="PROVE IT"
-          body="Every Revivor needs a verified ID and an ASE certification. The REVO team checks both by hand, so drivers know your badge is real."
+          total={2}
+          title="Get verified"
+          body="The REVO team checks these by hand, usually within 2 days."
         />
 
         <Section title="Identity" requirement="Required" icon="card-account-details-outline">
@@ -70,7 +70,7 @@ export default function Evidence() {
                 <Text style={styles.fileName}>{c.name}</Text>
                 <Text style={styles.hint}>Uploaded · REVO will review</Text>
               </View>
-              <Pressable onPress={() => setCerts(certs.filter((_, j) => j !== i))} hitSlop={8} accessibilityLabel="Remove">
+              <Pressable onPress={() => setCerts(certs.filter((_, j) => j !== i))} hitSlop={16} accessibilityLabel="Remove">
                 <Icon name="close" size={18} color={colors.muted} />
               </Pressable>
             </Row>
@@ -79,7 +79,7 @@ export default function Evidence() {
           <Text style={styles.hint}>A photo or scan of the certificate. The name on it must match your ID.</Text>
         </Section>
 
-        <Section title="State certification (Michigan)" requirement="Optional · shows as Verified on your profile" icon="card-bulleted-outline">
+        <Section title="Michigan mechanic license" requirement="Optional" icon="card-bulleted-outline">
           {stateCert ? (
             <Row gap={12} style={styles.fileRow}>
               <Thumb uri={stateCert.uri} />
@@ -87,14 +87,13 @@ export default function Evidence() {
                 <Text style={styles.fileName}>{stateCert.name}</Text>
                 <Text style={styles.hint}>Uploaded · REVO will review</Text>
               </View>
-              <Pressable onPress={() => setStateCert(null)} hitSlop={8} accessibilityLabel="Remove">
+              <Pressable onPress={() => setStateCert(null)} hitSlop={16} accessibilityLabel="Remove">
                 <Icon name="close" size={18} color={colors.muted} />
               </Pressable>
             </Row>
           ) : (
             <Button title="Add state certificate" variant="outline" icon="plus" small onPress={() => setStateSheet(true)} />
           )}
-          <Text style={styles.hint}>Without it, drivers see your state certification as Unconfirmed. You can add it later from your Dashboard.</Text>
         </Section>
 
         <Section title="Photos of your work" requirement="Required · at least 1" icon="image-multiple-outline">
@@ -121,15 +120,7 @@ export default function Evidence() {
           <Text style={styles.hint}>Before and after shots of real jobs work best. No customer plates or faces.</Text>
         </Section>
 
-        <Section title="30-second intro video" requirement="Optional · helps new Revivors" icon="video-outline">
-          <UploadRow
-            label={video ? 'Intro video added' : 'Say hi, where you have worked, and what you are best at'}
-            done={!!video}
-            onPress={async () => setVideo((await pickMedia('videos')) ?? video)}
-          />
-        </Section>
-
-        <Banner icon="lock-outline" tone="cream" text="Your ID and selfie are only seen by the REVO team. Drivers see whether your ASE and state certifications are Verified." />
+        <Banner icon="lock-outline" tone="cream" text="Only the REVO team sees your ID and selfie." />
       </ScrollView>
       <StickyFooter>
         <Button
@@ -145,7 +136,6 @@ export default function Evidence() {
                 selfieUri: selfie,
                 aseCertificates: certs.map(({ name, uri }) => ({ name, uri })),
                 workPhotoUris: photos,
-                introVideoUri: video,
               });
               if (stateCert) await uploadCredential('state', stateCert.name, stateCert.uri);
               submit({
@@ -153,11 +143,12 @@ export default function Evidence() {
                 aseCertificates: certs.map(({ name, fileName }) => ({ name, fileName })),
                 stateCertificate: stateCert ? { name: stateCert.name, fileName: stateCert.fileName } : undefined,
                 workPhotos: photos,
-                introVideo: !!video,
+                introVideo: false,
               });
-              router.replace('/onboarding/submitted');
+              notify('You’re in the queue. We usually check within 2 days');
+              router.replace('/revivor');
             } catch (e) {
-              Alert.alert('Could not submit', e instanceof Error ? e.message : 'Check your connection and try again.');
+              notify('Couldn’t submit', errText(e));
             } finally {
               setSending(false);
             }

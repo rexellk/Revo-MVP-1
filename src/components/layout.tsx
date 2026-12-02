@@ -1,11 +1,12 @@
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
-import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useToast } from '../lib/notify';
+import { goBack } from '../lib/nav';
 import { useStore } from '../store';
 import { colors, fonts, radius, space } from '../theme';
-import { Icon, Row, Wordmark, type IconName } from './ui';
+import { Button, EmptyState, Icon, Row, Wordmark, type IconName } from './ui';
 
 export function Screen({
   children,
@@ -37,65 +38,52 @@ export function Screen({
   );
 }
 
-/** White top bar used across tabs: title on the left, "Switch to ..." pill on the right (as in the deck mockups). */
+/** Plain top bar. Long-press the title to show or hide demo-only controls. */
 export function TopBar({
   title,
   subtitle,
   back,
   showWordmark,
+  close,
   right,
-  hideSwitch,
 }: {
   title?: string;
   subtitle?: string;
   back?: boolean;
   showWordmark?: boolean;
+  /** X on the right, for pop-up screens. */
+  close?: boolean;
   right?: ReactNode;
-  hideSwitch?: boolean;
 }) {
+  const toggleDemo = useStore((s) => s.toggleDemoTools);
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.topBar, { paddingTop: insets.top + 10 }]}>
-      <Row style={{ justifyContent: 'space-between' }}>
+    <View style={[styles.topBar, { paddingTop: close && Platform.OS === 'ios' ? 18 : insets.top + 10 }]}>
+      <Row style={{ justifyContent: 'space-between', minHeight: 36 }}>
         <Row gap={10} style={{ flex: 1 }}>
           {back ? (
-            <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Back">
+            <Pressable onPress={goBack} style={styles.tap} accessibilityRole="button" accessibilityLabel="Back">
               <Icon name="chevron-left" size={28} />
             </Pressable>
           ) : null}
           {showWordmark ? <Wordmark height={22} /> : null}
           {title ? (
-            <View style={{ flex: 1 }}>
-              <Text style={styles.title} numberOfLines={1}>
-                {title.toUpperCase()}
+            <Pressable style={{ flex: 1 }} onLongPress={toggleDemo} delayLongPress={1200}>
+              <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+                {title}
               </Text>
               {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-            </View>
+            </Pressable>
           ) : null}
         </Row>
-        {right ?? (hideSwitch ? null : <SwitchPill />)}
+        {right}
+        {close ? (
+          <Pressable onPress={goBack} style={[styles.tap, { alignItems: 'flex-end' }]} accessibilityRole="button" accessibilityLabel="Close">
+            <Icon name="close" size={24} />
+          </Pressable>
+        ) : null}
       </Row>
     </View>
-  );
-}
-
-export function SwitchPill() {
-  const role = useStore((s) => s.role);
-  const setRole = useStore((s) => s.setRole);
-  const meOnboarded = useStore((s) => s.meOnboarded);
-  const next = role === 'driver' ? 'revivor' : 'driver';
-  return (
-    <Pressable
-      onPress={() => {
-        setRole(next);
-        if (next === 'driver') router.replace('/driver');
-        else router.replace(meOnboarded ? '/revivor' : '/onboarding');
-      }}
-      style={({ pressed }) => [styles.switch, pressed && { opacity: 0.7 }]}
-      accessibilityRole="button"
-    >
-      <Text style={styles.switchText}>Switch to {next === 'driver' ? 'Driver' : 'Revivor'}</Text>
-    </Pressable>
   );
 }
 
@@ -108,12 +96,12 @@ const TAB_META: Record<string, { label: string; icon: IconName; iconOn: IconName
 };
 
 /** Bottom bar matching the mockups: white, ink top rule, uppercase labels, brick active state. */
-export function TabBar({ state, navigation, badges }: BottomTabBarProps & { badges?: Record<string, number> }) {
+export function TabBar({ state, navigation, badges, board }: BottomTabBarProps & { badges?: Record<string, number>; board?: boolean }) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
       {state.routes.map((route, i) => {
-        const meta = TAB_META[route.name];
+        const meta = TAB_META[board && route.name === 'index' ? 'board' : route.name];
         if (!meta) return null;
         const focused = state.index === i;
         const color = focused ? colors.brick : colors.muted;
@@ -137,7 +125,7 @@ export function TabBar({ state, navigation, badges }: BottomTabBarProps & { badg
                 </View>
               ) : null}
             </View>
-            <Text style={[styles.tabLabel, { color }]}>{meta.label.toUpperCase()}</Text>
+            <Text style={[styles.tabLabel, { color }]}>{meta.label}</Text>
           </Pressable>
         );
       })}
@@ -150,27 +138,84 @@ export function StickyFooter({ children }: { children: ReactNode }) {
   return <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>{children}</View>;
 }
 
+/** Brief message above the bottom of the screen. Also rendered inside pop-up screens, which cover the root one. */
+export function ToastHost() {
+  const text = useToast((s) => s.text);
+  const insets = useSafeAreaInsets();
+  if (!text) return null;
+  return (
+    <View pointerEvents="none" style={[styles.toastWrap, { bottom: Math.max(insets.bottom, 12) + 84 }]}>
+      <Text style={styles.toast} accessibilityRole="alert" accessibilityLiveRegion="polite">
+        {text}
+      </Text>
+    </View>
+  );
+}
+
+/** A screen whose item is gone: says so and gives a way back. */
+export function Missing({ title, body }: { title: string; body: string }) {
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <TopBar back title="" />
+      <EmptyState icon="file-question-outline" title={title} body={body}>
+        <Button title="Go back" variant="outline" small onPress={goBack} style={{ marginTop: 8 }} />
+      </EmptyState>
+    </View>
+  );
+}
+
+/** What went wrong, with a way to try again. */
+export function ErrorCard({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <View style={styles.error}>
+      <Text style={styles.errorText}>{text}</Text>
+      <Button title="Try again" variant="outline" small onPress={onRetry} />
+    </View>
+  );
+}
+
+/** Grey placeholder cards while a list loads. */
+export function Skeleton({ count = 2 }: { count?: number }) {
+  return (
+    <View style={{ gap: space.md }} accessibilityLabel="Loading">
+      {Array.from({ length: count }, (_, i) => (
+        <View key={i} style={styles.skel}>
+          <View style={[styles.skelLine, { width: '60%' }]} />
+          <View style={[styles.skelLine, { width: '85%' }]} />
+          <View style={[styles.skelLine, { width: '40%' }]} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  tap: { width: 44, height: 44, justifyContent: 'center', marginVertical: -6 },
+  toastWrap: { position: 'absolute', left: space.lg, right: space.lg, alignItems: 'center', zIndex: 100 },
+  toast: { backgroundColor: colors.ink, color: colors.cream, fontFamily: fonts.semibold, fontSize: 14.5, lineHeight: 20, paddingHorizontal: 18, paddingVertical: 12, borderRadius: radius.lg, overflow: 'hidden', textAlign: 'center' },
+  error: { backgroundColor: colors.creamDeep, borderRadius: radius.lg, padding: space.lg, gap: 12 },
+  errorText: { fontFamily: fonts.medium, fontSize: 14.5, lineHeight: 20, color: colors.ink },
+  skel: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, gap: 12 },
+  skelLine: { height: 12, borderRadius: 6, backgroundColor: colors.line },
   topBar: {
     backgroundColor: colors.bg,
     paddingHorizontal: space.lg,
     paddingBottom: 12,
+    minHeight: 56,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
   },
-  title: { fontFamily: fonts.display, fontSize: 17, color: colors.ink, letterSpacing: 0.5 },
+  title: { fontFamily: fonts.bold, fontSize: 20, color: colors.ink },
   subtitle: { fontFamily: fonts.medium, fontSize: 12.5, color: colors.muted, marginTop: 2 },
-  switch: { backgroundColor: colors.creamDeep, paddingHorizontal: 12, height: 28, borderRadius: radius.pill, justifyContent: 'center' },
-  switchText: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.muted },
   tabBar: {
     flexDirection: 'row',
     backgroundColor: colors.bg,
-    borderTopWidth: 2,
-    borderTopColor: colors.ink,
-    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+    paddingTop: 6,
   },
-  tab: { flex: 1, alignItems: 'center', gap: 4 },
-  tabLabel: { fontFamily: fonts.bold, fontSize: 10, letterSpacing: 0.8 },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 48 },
+  tabLabel: { fontFamily: fonts.semibold, fontSize: 11.5 },
   dot: {
     position: 'absolute',
     top: -4,

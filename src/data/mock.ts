@@ -1,13 +1,13 @@
-import type { Conversation, InspectionItem, Job, MakeId, RepairOrder, Review, Revivor, ServiceId } from './types';
+import type { Conversation, MakeId, Review, Revivor, ServiceId } from './types';
 
 // Light jobs only: REVO starts with basic maintenance, not big repairs.
 export const SERVICES: Record<ServiceId, { name: string; short: string; icon: string }> = {
-  oil: { name: 'Oil Change & Filter', short: 'Oil change', icon: 'oil' },
-  brakes: { name: 'Brake Pad Replacement', short: 'Brake pads', icon: 'car-brake-alert' },
-  battery: { name: 'Battery Replacement', short: 'Battery', icon: 'car-battery' },
-  bulbs: { name: 'Bulb Replacement', short: 'Bulbs', icon: 'lightbulb-on-outline' },
-  tires: { name: 'Tire Swap', short: 'Tire swap', icon: 'tire' },
-  fluids: { name: 'Fluid Service', short: 'Fluids', icon: 'car-coolant-level' },
+  oil: { name: 'Oil change', short: 'Oil change', icon: 'oil' },
+  brakes: { name: 'New brake pads', short: 'Brake pads', icon: 'car-brake-alert' },
+  battery: { name: 'New battery', short: 'Battery', icon: 'car-battery' },
+  bulbs: { name: 'New light bulb', short: 'Bulbs', icon: 'lightbulb-on-outline' },
+  tires: { name: 'Tire swap', short: 'Tire swap', icon: 'tire' },
+  fluids: { name: 'Fluid top-up', short: 'Fluids', icon: 'car-coolant-level' },
 };
 
 /** Typical Ann Arbor price per light job, shown on the job board when a Revivor hasn't set their own. */
@@ -34,18 +34,6 @@ export const MAKES: Record<MakeId, { name: string; short: string }> = {
   german: { name: 'German (VW, Audi, BMW, Mercedes)', short: 'German' },
 };
 export const MAKE_ORDER: MakeId[] = ['honda', 'toyota', 'ford', 'gm', 'nissan', 'korean', 'subaru', 'german'];
-
-/** The multi-point inspection every repair order includes. */
-export const INSPECTION_POINTS: { id: string; label: string }[] = [
-  { id: 'tires', label: 'Tires and tread' },
-  { id: 'brakes', label: 'Brakes (visual)' },
-  { id: 'fluids', label: 'Fluid levels' },
-  { id: 'lights', label: 'Lights and signals' },
-  { id: 'battery', label: 'Battery and terminals' },
-  { id: 'wipers', label: 'Wipers' },
-  { id: 'belts', label: 'Belts and hoses' },
-  { id: 'leaks', label: 'Leaks under the car' },
-];
 
 /** MVP3: where the driver's car is. Distance is a fixed prototype value, not GPS. */
 export const AREAS: { label: string; miles: number }[] = [
@@ -283,35 +271,6 @@ export const REVIEWS: Review[] = [
   { id: 'r9', jobId: 'past9', revivorId: 'jeremy', authorName: 'Olivia W.', rating: 4, tags: ['Price matched chat'], text: 'Good oil change, took a bit longer than expected.', service: 'oil', vehicle: '2016 Hyundai Elantra', date: '2026-08-28' },
 ];
 
-const inspection = (attention: string[] = []): InspectionItem[] =>
-  INSPECTION_POINTS.map((p) => ({ ...p, result: attention.includes(p.id) ? 'attention' : 'ok' }));
-
-const SAMMY_RO: RepairOrder = {
-  number: 'RO-4821',
-  completedAt: '2026-09-20T10:04:00',
-  workDone: 'Drained engine oil and replaced the oil filter. Refilled with 4.4 qt 0W-20 full synthetic and checked for leaks.',
-  parts: 'Oil filter (Honda 15400-PLM-A02), 4.4 qt 0W-20 full synthetic',
-  mileage: 61240,
-  finalPrice: 75,
-  inspection: inspection(['wipers']),
-  notes: 'Wiper blades are streaking. Cheap fix, worth replacing before winter.',
-};
-
-const MARCUS_RO: RepairOrder = {
-  number: 'RO-3307',
-  completedAt: '2026-09-12T17:40:00',
-  workDone: 'Replaced the passenger-side low-beam headlight bulb and cleaned the lens. Tested all exterior lights.',
-  parts: 'H11 low-beam bulb',
-  mileage: 60870,
-  finalPrice: 30,
-  inspection: inspection(),
-};
-
-export const SEED_JOBS: Job[] = [
-  { id: 'job-sammy-1', conversationId: 'c-sammy', revivorId: 'sammy', driverName: DRIVER.name, service: 'oil', vehicle: DRIVER.vehicle, date: '2026-09-20', status: 'awaiting_confirmation', proposedBy: 'revivor', reviewed: false, repairOrder: SAMMY_RO },
-  { id: 'job-marcus-1', conversationId: 'c-marcus', revivorId: 'marcus', driverName: DRIVER.name, service: 'bulbs', vehicle: DRIVER.vehicle, date: '2026-09-12', status: 'confirmed', proposedBy: 'revivor', reviewed: false, repairOrder: MARCUS_RO },
-];
-
 export const SEED_CONVERSATIONS: Conversation[] = [
   {
     id: 'c-sammy',
@@ -319,21 +278,12 @@ export const SEED_CONVERSATIONS: Conversation[] = [
     driverName: DRIVER.name,
     driverVehicle: DRIVER.vehicle,
     unread: 1,
-    phoneShared: { driver: false, revivor: false },
     blocked: false,
     messages: [
-      {
-        id: 'm0',
-        kind: 'intake',
-        from: 'driver',
-        intake: { need: 'Oil change', symptoms: ['Due for an oil change'], warningLights: ['Oil change reminder'], since: 'This week', vehicle: DRIVER.vehicle },
-        at: '2026-09-18T14:00:00',
-      },
       { id: 'm1', kind: 'text', from: 'driver', text: 'Hi Sammy, do you do oil changes on a 2017 Civic? I can do Saturday morning.', at: '2026-09-18T14:02:00' },
       { id: 'm2', kind: 'text', from: 'revivor', text: 'Yes! 0W-20 synthetic, $75 with parts. Saturday 9am works. Where are you parked?', at: '2026-09-18T14:15:00' },
       { id: 'm3', kind: 'text', from: 'driver', text: 'Apartment lot on Packard. Deal, see you then.', at: '2026-09-18T14:20:00' },
-      { id: 'm4', kind: 'text', from: 'revivor', text: 'All done. Your filter was pretty dirty, good timing. The repair order is in the app, mind confirming the job?', at: '2026-09-20T10:05:00' },
-      { id: 'm5', kind: 'system', text: 'Sammy filed a repair order: Oil change on your 2017 Honda Civic, Sep 20.', at: '2026-09-20T10:05:30', jobId: 'job-sammy-1' },
+      { id: 'm4', kind: 'text', from: 'revivor', text: 'All done. Your filter was pretty dirty, good timing. Photos are in the app.', at: '2026-09-20T10:05:00' },
     ],
   },
   {
@@ -342,13 +292,11 @@ export const SEED_CONVERSATIONS: Conversation[] = [
     driverName: DRIVER.name,
     driverVehicle: DRIVER.vehicle,
     unread: 0,
-    phoneShared: { driver: false, revivor: false },
     blocked: false,
     messages: [
       { id: 'm1', kind: 'text', from: 'driver', text: 'My passenger headlight is out. Can you swap it this week?', at: '2026-09-10T18:40:00' },
       { id: 'm2', kind: 'text', from: 'revivor', text: 'Sure, $30 including the bulb. Friday after 5?', at: '2026-09-10T19:05:00' },
       { id: 'm3', kind: 'text', from: 'driver', text: 'Perfect, thank you!', at: '2026-09-10T19:07:00' },
-      { id: 'm4', kind: 'system', text: 'Job confirmed by both of you: Bulb replacement, Sep 12.', at: '2026-09-12T17:45:00', jobId: 'job-marcus-1' },
     ],
   },
 ];

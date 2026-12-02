@@ -1,15 +1,12 @@
 import { create } from 'zustand';
 import { track } from './analytics';
-import { DRIVER, INSPECTION_POINTS, MAKES as MAKE_NAMES, REVIEWS, REVIVORS, SEED_CONVERSATIONS, SEED_JOBS, SERVICES } from './data/mock';
+import { DRIVER, MAKES as MAKE_NAMES, REVIEWS, REVIVORS, SEED_CONVERSATIONS, SERVICES } from './data/mock';
 import type { MyRevivor, RemoteCheckStatus, SubmissionStatus } from './lib/verification';
 import type {
   Conversation,
-  Intake,
-  Job,
   Listing,
   MakeId,
   Message,
-  RepairOrder,
   Review,
   Revivor,
   Role,
@@ -57,14 +54,6 @@ export function ratingOf(reviews: Review[], revivorId: string) {
 
 export const ME_ID = 'me';
 
-/** Jobs where this role has something to do: confirm the other side's mark, or (driver) leave a review. */
-export function needsAction(j: Job, role: Role) {
-  const mine = role === 'driver' ? j.revivorId !== ME_ID : j.revivorId === ME_ID;
-  if (!mine) return false;
-  if (j.status === 'awaiting_confirmation') return j.proposedBy !== role;
-  return role === 'driver' && !j.reviewed;
-}
-
 /** Display order for verification checks. */
 export const CHECK_ORDER = ['id', 'ase', 'state', 'phone'] as const;
 export const sortChecks = (vs: Verification[]) => [...vs].sort((a, b) => CHECK_ORDER.indexOf(a.type) - CHECK_ORDER.indexOf(b.type));
@@ -103,12 +92,16 @@ interface State {
 
   revivors: Revivor[];
   reviews: Review[];
-  jobs: Job[];
   conversations: Conversation[];
   selectedService: ServiceId | null;
   meOnboarded: boolean;
   meSubmitted: boolean;
   autoReplied: Record<string, boolean>;
+  /** DEMO ONLY controls (skip 48 hours, codes, card hints). Long-press a screen title to toggle. */
+  demoTools: boolean;
+  /** Signed-in person's full name, from their account (src/lib/me.ts). */
+  myName: string | null;
+  toggleDemoTools: () => void;
 
   signIn: (role: Role, phone?: string) => void;
   signOut: () => void;
@@ -118,17 +111,8 @@ interface State {
   startConversation: (revivorId: string) => string;
   sendMessage: (conversationId: string, from: Role, text: string) => void;
   markRead: (conversationId: string) => void;
-  sharePhone: (conversationId: string, by: Role) => void;
   blockConversation: (conversationId: string) => void;
   report: (conversationId: string, reason: string) => void;
-
-  /** Driver answers the guided intake, which starts the conversation with the Revivor. */
-  sendIntake: (revivorId: string, intake: Intake) => string;
-  /** A Revivor marks a job by filing its repair order; a driver marks it without one. */
-  markJob: (conversationId: string, by: Role, service: ServiceId, date: string, repairOrder?: RepairOrderDraft) => void;
-  /** A Revivor confirms a driver-marked job by filing the repair order. */
-  confirmJob: (jobId: string, by: Role, repairOrder?: RepairOrderDraft) => void;
-  submitReview: (jobId: string, rating: number, tags: string[], text: string) => void;
 
   createRevivorProfile: (d: RevivorDraft) => void;
   submitEvidence: (e: EvidenceDraft) => void;
@@ -141,10 +125,6 @@ interface State {
 
 const later = (ms: number, fn: () => void) => setTimeout(fn, ms);
 
-export type RepairOrderDraft = Omit<RepairOrder, 'number' | 'completedAt'>;
-
-const fileRepairOrder = (jobId: string, d: RepairOrderDraft): RepairOrder => ({ ...d, number: jobRef(jobId).replace('BK', 'RO'), completedAt: now() });
-
 /** Maps a REVO-team decision on an uploaded credential to what the app shows. */
 function credentialFromRemote(c: Credential, remote: { name: string; status: RemoteCheckStatus; reviewedAt: string | null } | null): Verification | null {
   if (!remote) return null;
@@ -153,35 +133,28 @@ function credentialFromRemote(c: Credential, remote: { name: string; status: Rem
   return { type: c, status: 'in_review', label: `${remote.name}: REVO is checking it` };
 }
 
-/** DEMO ONLY: the repair order a sample Revivor files when confirming a job the driver marked. */
-function demoRepairOrder(service: ServiceId): RepairOrderDraft {
-  return {
-    workDone: `${SERVICES[service].name} completed. Tested the work before leaving.`,
-    parts: service === 'tires' ? 'None' : `Parts for ${SERVICES[service].short.toLowerCase()}`,
-    finalPrice: 0,
-    inspection: INSPECTION_POINTS.map((p) => ({ ...p, result: 'ok' as const })),
-  };
-}
-
 export const useStore = create<State>((set, get) => ({
   signedIn: false,
   role: 'driver',
   phone: null,
   revivors: REVIVORS,
   reviews: REVIEWS,
-  jobs: SEED_JOBS,
   conversations: SEED_CONVERSATIONS,
   selectedService: 'oil',
   meOnboarded: false,
   meSubmitted: false,
   autoReplied: {},
+  demoTools: false,
+  myName: null,
+  toggleDemoTools: () => set((s) => ({ demoTools: !s.demoTools })),
 
-  signIn: (role, phone) => set({ signedIn: true, role, phone: phone ?? null }),
+  signIn: (role, phone) => set({ signedIn: true, role, phone: phone ?? null, myName: null }),
   // Also forget my Revivor profile, so the next person who signs in on this device doesn't inherit it.
   signOut: () =>
     set((s) => ({
       signedIn: false,
       phone: null,
+      myName: null,
       meOnboarded: false,
       meSubmitted: false,
       revivors: s.revivors.filter((r) => r.id !== ME_ID),
@@ -202,7 +175,6 @@ export const useStore = create<State>((set, get) => ({
       driverVehicle: DRIVER.vehicle,
       messages: [],
       unread: 0,
-      phoneShared: { driver: false, revivor: false },
       blocked: false,
     };
     set((s) => ({ conversations: [c, ...s.conversations] }));
@@ -238,120 +210,12 @@ export const useStore = create<State>((set, get) => ({
   markRead: (conversationId) =>
     set((s) => ({ conversations: s.conversations.map((c) => (c.id === conversationId ? { ...c, unread: 0 } : c)) })),
 
-  sharePhone: (conversationId, by) => {
-    set((s) => ({
-      conversations: s.conversations.map((c) =>
-        c.id === conversationId ? { ...c, phoneShared: { ...c.phoneShared, [by]: true } } : c,
-      ),
-    }));
-    track('phone_shared', { conversationId, by });
-  },
-
   blockConversation: (conversationId) => {
     set((s) => ({ conversations: s.conversations.map((c) => (c.id === conversationId ? { ...c, blocked: true } : c)) }));
     track('user_blocked', { conversationId });
   },
 
   report: (conversationId, reason) => track('user_reported', { conversationId, reason }),
-
-  sendIntake: (revivorId, intake) => {
-    const cid = get().startConversation(revivorId);
-    const msg: Message = { id: uid('m'), kind: 'intake', from: 'driver', intake, at: now() };
-    set((s) => ({ conversations: s.conversations.map((c) => (c.id === cid ? { ...c, messages: [...c.messages, msg] } : c)) }));
-    track('intake_sent', { revivorId, need: intake.need, symptoms: intake.symptoms.length });
-    return cid;
-  },
-
-  markJob: (conversationId, by, service, date, repairOrder) => {
-    const conv = get().conversations.find((c) => c.id === conversationId);
-    if (!conv) return;
-    // Every job a Revivor marks comes with its repair order.
-    if (by === 'revivor' && !repairOrder) return;
-    const job: Job = {
-      id: uid('job'),
-      conversationId,
-      revivorId: conv.revivorId,
-      driverName: conv.driverName,
-      service,
-      vehicle: conv.driverVehicle,
-      date,
-      status: 'awaiting_confirmation',
-      proposedBy: by,
-      reviewed: false,
-    };
-    const jobWithRo: Job = repairOrder ? { ...job, repairOrder: fileRepairOrder(job.id, repairOrder) } : job;
-    const r = get().revivors.find((x) => x.id === conv.revivorId);
-    const who = by === 'driver' ? conv.driverName.split(' ')[0] : r?.name.split(' ')[0];
-    const sys: Message = {
-      id: uid('m'),
-      kind: 'system',
-      text: repairOrder
-        ? `${who} filed a repair order: ${SERVICES[service].short} on ${job.vehicle}, ${fmtDate(date)}.`
-        : `${who} marked a job: ${SERVICES[service].short} on ${job.vehicle}, ${fmtDate(date)}.`,
-      at: now(),
-      jobId: job.id,
-    };
-    set((s) => ({
-      jobs: [jobWithRo, ...s.jobs],
-      conversations: s.conversations.map((c) => (c.id === conversationId ? { ...c, messages: [...c.messages, sys] } : c)),
-    }));
-    track('job_marked', { jobId: job.id, by, service });
-
-    // DEMO ONLY: the other side confirms after a moment (a sample Revivor files a basic repair order).
-    if (by === 'driver' && conv.revivorId !== ME_ID) {
-      const r = get().revivors.find((x) => x.id === conv.revivorId);
-      const l = r?.listings.find((x) => x.service === service);
-      later(2200, () => get().confirmJob(job.id, 'revivor', { ...demoRepairOrder(service), finalPrice: l?.priceMin || 60 }));
-    } else if (by === 'revivor') {
-      later(2200, () => get().confirmJob(job.id, 'driver'));
-    }
-  },
-
-  confirmJob: (jobId, by, repairOrder) => {
-    const job = get().jobs.find((j) => j.id === jobId);
-    if (!job || job.status === 'confirmed' || job.proposedBy === by) return;
-    // A Revivor confirms a driver-marked job by filing the repair order.
-    if (by === 'revivor' && !job.repairOrder && !repairOrder) return;
-    const ro = job.repairOrder ?? (repairOrder ? fileRepairOrder(jobId, repairOrder) : undefined);
-    const sys: Message = {
-      id: uid('m'),
-      kind: 'system',
-      text: `Job confirmed by both of you: ${SERVICES[job.service].short}, ${fmtDate(job.date)}.`,
-      at: now(),
-      jobId,
-    };
-    set((s) => ({
-      jobs: s.jobs.map((j) => (j.id === jobId ? { ...j, status: 'confirmed', repairOrder: ro } : j)),
-      revivors: s.revivors.map((r) => (r.id === job.revivorId ? { ...r, confirmedJobs: r.confirmedJobs + 1 } : r)),
-      conversations: s.conversations.map((c) =>
-        c.id === job.conversationId ? { ...c, messages: [...c.messages, sys] } : c,
-      ),
-    }));
-    track('job_confirmed', { jobId, by });
-  },
-
-  submitReview: (jobId, rating, tags, text) => {
-    const job = get().jobs.find((j) => j.id === jobId);
-    // A review requires a job both sides confirmed, and only one review per job.
-    if (!job || job.status !== 'confirmed' || job.reviewed) return;
-    const review: Review = {
-      id: uid('r'),
-      jobId,
-      revivorId: job.revivorId,
-      authorName: `${DRIVER.firstName} T.`,
-      rating,
-      tags,
-      text,
-      service: job.service,
-      vehicle: job.vehicle,
-      date: today(),
-    };
-    set((s) => ({
-      reviews: [review, ...s.reviews],
-      jobs: s.jobs.map((j) => (j.id === jobId ? { ...j, reviewed: true } : j)),
-    }));
-    track('review_submitted', { jobId, rating });
-  },
 
   createRevivorProfile: (d) => {
     const me: Revivor = {
@@ -468,7 +332,6 @@ export const useStore = create<State>((set, get) => ({
         driverName: 'Jordan P.',
         driverVehicle: '2016 Mazda3',
         unread: 1,
-        phoneShared: { driver: false, revivor: false },
         blocked: false,
         messages: [
           { id: uid('m'), kind: 'text', from: 'driver', text: 'Hi! Saw your profile. My brakes are squeaking on a 2016 Mazda3. Could you take a look this weekend?', at: now() },
@@ -542,13 +405,6 @@ export const useStore = create<State>((set, get) => ({
       revivors: s.revivors.map((r) => (r.id === ME_ID ? { ...r, listings: r.listings.filter((l) => l.id !== id) } : r)),
     })),
 }));
-
-/** Short, stable booking-style reference for display, e.g. BK-4821. */
-export function jobRef(id: string) {
-  let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return `BK-${(h % 9000) + 1000}`;
-}
 
 export function fmtDate(iso: string) {
   const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);

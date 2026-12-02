@@ -1,29 +1,28 @@
-import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { StickyFooter, TopBar } from '../components/layout';
-import { Button, Icon, type IconName } from '../components/ui';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { TopBar } from '../components/layout';
+import { Icon, type IconName } from '../components/ui';
 import { colors, fonts, radius, space } from '../theme';
 
 const POINTS: { icon: IconName; title: string; body: string }[] = [
   {
     icon: 'camera-outline',
     title: 'Every job has photo proof',
-    body: 'Your mechanic photographs the odometer and dashboard before starting, and the finished work and parts receipt before finishing. Every photo is timestamped, and only you and your mechanic can see them.',
+    body: 'Your mechanic takes photos before and after. Only you two can see them.',
   },
   {
     icon: 'account-wrench-outline',
     title: 'Problems go to your mechanic first',
-    body: 'Report a problem within 30 days of the job. Your mechanic has 48 hours to respond and make it right.',
+    body: 'You have 30 days to report one. They have 48 hours to make it right.',
   },
   {
     icon: 'clipboard-alert-outline',
     title: 'Unresolved reports go on their public record',
-    body: 'If your mechanic declines, doesn’t respond in 48 hours, or you say it still isn’t fixed, the report shows on their profile. Problems they fix don’t count against them.',
+    body: 'Problems they fix don’t count. Ones they don’t fix show on their profile.',
   },
   {
     icon: 'account-cancel-outline',
     title: 'Repeat offenders are removed',
-    body: 'Three unresolved reports and a mechanic is suspended from REVO. Their verified ID stops them from coming back under a new account.',
+    body: 'Three unresolved reports and they’re suspended. Their ID keeps them from rejoining.',
   },
 ];
 
@@ -33,22 +32,17 @@ export default function Fair() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <TopBar
         title="How REVO keeps it fair"
-        hideSwitch
-        right={
-          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Close">
-            <Icon name="close" size={24} />
-          </Pressable>
-        }
+        close
       />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 32 }}>
-        {POINTS.map((p, i) => (
+        {POINTS.map((p) => (
           <View key={p.title} style={styles.point}>
             <View style={styles.num}>
               <Icon name={p.icon} size={20} color={colors.cream} />
             </View>
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={styles.title}>
-                {i + 1}. {p.title}
+                {p.title}
               </Text>
               <Text style={styles.body}>{p.body}</Text>
             </View>
@@ -57,13 +51,10 @@ export default function Fair() {
         <View style={styles.note}>
           <Icon name="information-outline" size={18} color={colors.ink} />
           <Text style={styles.noteText}>
-            REVO connects you with mechanics and does not cover repair costs. Your payment is held when a mechanic accepts and only goes through when you confirm the job. Cancel before it’s done and the hold is released.
+            Your payment is held until you confirm the job. REVO connects you with mechanics and doesn’t cover repair costs.
           </Text>
         </View>
       </ScrollView>
-      <StickyFooter>
-        <Button title="Got it" onPress={() => router.back()} />
-      </StickyFooter>
     </View>
   );
 }

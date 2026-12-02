@@ -13,7 +13,7 @@ export function StepHeader({ step, total, title, body }: { step: number; total: 
         ))}
       </Row>
       <Text style={styles.step}>
-        STEP {step} OF {total}
+        Step {step} of {total}
       </Text>
       <Text style={styles.title}>{title}</Text>
       <Text style={styles.body}>{body}</Text>
@@ -78,7 +78,7 @@ export async function pickMedia(kind: 'images' | 'videos' = 'images', from: 'lib
 
 const styles = StyleSheet.create({
   seg: { flex: 1, height: 5, borderRadius: 3 },
-  step: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.4, color: colors.brick, marginTop: space.sm },
-  title: { fontFamily: fonts.display, fontSize: 21, lineHeight: 29, color: colors.ink },
+  step: { fontFamily: fonts.bold, fontSize: 13, color: colors.brick, marginTop: space.sm },
+  title: { fontFamily: fonts.bold, fontSize: 24, lineHeight: 29, color: colors.ink },
   body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 21, color: colors.muted },
 });
