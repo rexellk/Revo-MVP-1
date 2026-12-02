@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { TopBar } from '../../components/layout';
+import { TrackRecordCard, useTrackRecord } from '../../components/proof';
 import { CHECK_META, StatusPill, VerifiedBadge } from '../../components/trust';
 import { Avatar, Button, Card, Divider, Icon, Label, ListItem, Row } from '../../components/ui';
 import { signOutBackend } from '../../lib/auth';
@@ -11,6 +12,7 @@ export default function RevivorProfile() {
   const me = useStore((s) => s.revivors.find((r) => r.id === ME_ID));
   const signOut = useStore((s) => s.signOut);
   const setRole = useStore((s) => s.setRole);
+  const record = useTrackRecord({ me: true });
   if (!me) return null;
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -24,6 +26,8 @@ export default function RevivorProfile() {
           </Text>
           <VerifiedBadge verified={isVerified(me)} />
         </View>
+
+        {record ? <TrackRecordCard record={record} title="Your public track record" /> : null}
 
         <Card style={{ gap: 4 }}>
           <Label>Verification checks</Label>
@@ -49,7 +53,7 @@ export default function RevivorProfile() {
         <Card style={{ padding: 0 }}>
           <ListItem icon="account-eye-outline" title="Preview my profile" subtitle="What drivers see" onPress={() => router.push({ pathname: '/revivors/[id]', params: { id: ME_ID, preview: '1' } })} />
           <Divider />
-          <ListItem icon="cash" title="Getting paid" subtitle="Drivers pay you directly after the job" />
+          <ListItem icon="cash" title="Getting paid" subtitle="The driver’s card is held before you start. You’re paid when they confirm the job." />
           <Divider />
           <ListItem icon="cog-outline" title="Settings" onPress={() => {}} />
           <Divider />

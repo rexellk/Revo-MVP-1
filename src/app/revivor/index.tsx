@@ -2,6 +2,7 @@ import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { TopBar } from '../../components/layout';
+import { TrackRecordCard, useTrackRecord } from '../../components/proof';
 import { CHECK_META, CredentialRow, MakeTags } from '../../components/trust';
 import { Banner, Button, Card, Divider, Icon, Label, NavyCard, Row } from '../../components/ui';
 import { SERVICES } from '../../data/mock';
@@ -12,6 +13,7 @@ import { colors, fonts, space } from '../../theme';
 export default function Dashboard() {
   const me = useStore((s) => s.revivors.find((r) => r.id === ME_ID));
   const reviews = useStore((s) => s.reviews);
+  const record = useTrackRecord({ me: true });
   const submitted = useStore((s) => s.meSubmitted);
   const hydrateMe = useStore((s) => s.hydrateMe);
   const remove = useStore((s) => s.removeListing);
@@ -143,11 +145,15 @@ export default function Dashboard() {
           <MakeTags makes={me.specialties} />
         </Card>
 
-        <Row gap={10}>
-          <Stat value={String(me.confirmedJobs)} label="Confirmed jobs" />
-          <Stat value={count ? avg.toFixed(1) : 'New'} label="Rating" />
-          <Stat value={String(me.workPhotos.length)} label="Work photos" />
-        </Row>
+        {record ? (
+          <TrackRecordCard record={record} title="Your public track record" />
+        ) : (
+          <Row gap={10}>
+            <Stat value={String(me.confirmedJobs)} label="Confirmed jobs" />
+            <Stat value={count ? avg.toFixed(1) : 'New'} label="Rating" />
+            <Stat value={String(me.workPhotos.length)} label="Work photos" />
+          </Row>
+        )}
 
         <Card style={{ gap: 4 }}>
           <Row style={{ justifyContent: 'space-between', marginBottom: 4 }}>

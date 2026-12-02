@@ -8,6 +8,7 @@ export default function RevivorTabs() {
   return (
     <Tabs screenOptions={{ headerShown: false }} tabBar={(p) => <TabBar {...p} badges={{ messages: unread, jobs: todo }} />}>
       <Tabs.Screen name="index" />
+      <Tabs.Screen name="board" />
       <Tabs.Screen name="messages" />
       <Tabs.Screen name="jobs" />
       <Tabs.Screen name="profile" />

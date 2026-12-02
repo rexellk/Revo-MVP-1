@@ -36,6 +36,11 @@ export default function RootLayout() {
         <Stack.Screen name="intake/[revivorId]" options={{ presentation: 'modal' }} />
         <Stack.Screen name="repair-order/new" options={{ presentation: 'modal' }} />
         <Stack.Screen name="credential-upload" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="request/new" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="request/[id]" />
+        <Stack.Screen name="report/[jobId]" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="job/[id]" />
+        <Stack.Screen name="fair" options={{ presentation: 'modal' }} />
       </Stack>
     </SafeAreaProvider>
   );

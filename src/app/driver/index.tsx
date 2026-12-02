@@ -115,6 +115,17 @@ export default function Browse() {
               <Chip label="Flexible" selected={!thisWeek} onPress={() => setThisWeek(false)} />
             </ScrollView>
 
+            <Pressable onPress={() => router.push('/request/new')} style={({ pressed }) => [styles.post, pressed && { opacity: 0.9 }]} accessibilityRole="button">
+              <View style={styles.postIcon}>
+                <Icon name="lightning-bolt" size={20} color={colors.brick} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.postTitle}>Need it done ASAP?</Text>
+                <Text style={styles.postSub}>Post your job and when your car is free. The first verified Revivor to accept comes to you.</Text>
+              </View>
+              <Icon name="chevron-right" size={22} color={colors.cream} />
+            </Pressable>
+
             {showExplainer ? <Explainer onClose={() => setShowExplainer(false)} /> : null}
 
             <Row style={{ justifyContent: 'space-between', marginTop: 4 }}>
@@ -211,6 +222,10 @@ const styles = StyleSheet.create({
   },
   tileOn: { backgroundColor: colors.brick, borderColor: colors.brick },
   tileText: { fontFamily: fonts.semibold, fontSize: 12, color: colors.ink },
+  post: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.brick, borderRadius: radius.lg, padding: space.lg },
+  postIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.cream, alignItems: 'center', justifyContent: 'center' },
+  postTitle: { fontFamily: fonts.bold, fontSize: 15.5, color: colors.cream },
+  postSub: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 17, color: colors.mutedOnNavy, marginTop: 2 },
   filterLabel: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1, color: colors.muted },
   sort: { fontFamily: fonts.medium, fontSize: 12.5, color: colors.muted },
   explTitle: { fontFamily: fonts.display, fontSize: 13, color: colors.cream, letterSpacing: 0.5 },

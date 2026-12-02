@@ -7,9 +7,20 @@ export const SERVICES: Record<ServiceId, { name: string; short: string; icon: st
   battery: { name: 'Battery Replacement', short: 'Battery', icon: 'car-battery' },
   bulbs: { name: 'Bulb Replacement', short: 'Bulbs', icon: 'lightbulb-on-outline' },
   tires: { name: 'Tire Swap', short: 'Tire swap', icon: 'tire' },
+  fluids: { name: 'Fluid Service', short: 'Fluids', icon: 'car-coolant-level' },
 };
 
-export const SERVICE_ORDER: ServiceId[] = ['oil', 'brakes', 'battery', 'bulbs', 'tires'];
+/** Typical Ann Arbor price per light job, shown on the job board when a Revivor hasn't set their own. */
+export const TYPICAL_PRICES: Record<ServiceId, { min: number; max: number }> = {
+  oil: { min: 60, max: 90 },
+  fluids: { min: 50, max: 80 },
+  brakes: { min: 140, max: 200 },
+  battery: { min: 40, max: 70 },
+  bulbs: { min: 20, max: 50 },
+  tires: { min: 40, max: 80 },
+};
+
+export const SERVICE_ORDER: ServiceId[] = ['oil', 'fluids', 'brakes', 'battery', 'bulbs', 'tires'];
 
 /** Car-make specialty tags, in filter order. */
 export const MAKES: Record<MakeId, { name: string; short: string }> = {
@@ -36,12 +47,24 @@ export const INSPECTION_POINTS: { id: string; label: string }[] = [
   { id: 'leaks', label: 'Leaks under the car' },
 ];
 
+/** MVP3: where the driver's car is. Distance is a fixed prototype value, not GPS. */
+export const AREAS: { label: string; miles: number }[] = [
+  { label: 'Central Campus, Ann Arbor', miles: 1.5 },
+  { label: 'Downtown Ann Arbor', miles: 0.9 },
+  { label: 'Kerrytown, Ann Arbor', miles: 1.2 },
+  { label: 'Burns Park, Ann Arbor', miles: 1.8 },
+  { label: 'North Campus, Ann Arbor', miles: 3.1 },
+  { label: 'Ypsilanti', miles: 6.4 },
+];
+
 export const DRIVER = {
   name: 'Alex Thompson',
   firstName: 'Alex',
   initials: 'AT',
   vehicle: '2017 Honda Civic',
   make: 'honda' as MakeId,
+  model: 'Civic',
+  year: 2017,
   city: 'Ann Arbor, MI',
 };
 
@@ -142,6 +165,7 @@ export const REVIVORS: Revivor[] = [
       { id: 'l1', service: 'oil', priceMin: 70, priceMax: 95, note: 'Parts included.' },
       { id: 'l2', service: 'battery', priceMin: 45, priceMax: 55 },
       { id: 'l3', service: 'bulbs', priceMin: 20, priceMax: 45 },
+      { id: 'l4', service: 'fluids', priceMin: 50, priceMax: 80, note: 'Coolant, brake and washer fluid top-off or flush.' },
     ],
     workPhotos: [
       { id: 'w1', caption: 'Battery + terminals, 2017 Civic', service: 'battery' },

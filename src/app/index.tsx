@@ -35,7 +35,7 @@ export default function Welcome() {
           <Pressable onPress={() => router.push({ pathname: '/sign-in', params: { role: 'driver' } })} hitSlop={8}>
             <Row gap={6} style={{ justifyContent: 'center', marginTop: 4 }}>
               <Icon name="shield-check-outline" size={14} color={colors.mutedOnNavy} />
-              <Text style={styles.fine}>Chat in the app. Pay your Revivor directly.</Text>
+              <Text style={styles.fine}>Your payment is held until you confirm the job.</Text>
             </Row>
           </Pressable>
         </View>

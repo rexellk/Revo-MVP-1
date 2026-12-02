@@ -15,6 +15,7 @@ const TEMPLATES: Record<ServiceId, { work: string; parts: string }> = {
   battery: { work: 'Tested the old battery, replaced it, cleaned the terminals and confirmed charging.', parts: 'Battery' },
   bulbs: { work: 'Replaced the bulb and tested all exterior lights.', parts: 'Replacement bulb' },
   tires: { work: 'Swapped tires onto the car, torqued lug nuts to spec and set tire pressure.', parts: 'None' },
+  fluids: { work: 'Checked and topped off coolant, brake, power steering and washer fluid. Checked for leaks.', parts: 'Coolant, washer fluid' },
 };
 
 const RESULTS: { key: InspectionResult; label: string }[] = [

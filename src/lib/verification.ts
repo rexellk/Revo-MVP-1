@@ -61,7 +61,7 @@ async function requireUserId(): Promise<string> {
 }
 
 /** Uploads one local file (file://, blob: or data: uri) and returns its storage path. */
-async function upload(bucket: string, folder: string, name: string, uri: string): Promise<string> {
+export async function upload(bucket: string, folder: string, name: string, uri: string): Promise<string> {
   const res = await fetch(uri);
   const body = await res.arrayBuffer();
   const fromUri = uri.split('?')[0].split('.').pop()?.toLowerCase() ?? '';
@@ -73,7 +73,7 @@ async function upload(bucket: string, folder: string, name: string, uri: string)
 }
 
 /** Readable folder per attempt, e.g. "2026-10-07_1530". Seconds keep quick resubmits apart. */
-const stamp = () => new Date().toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '');
+export const stamp = () => new Date().toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '');
 
 /** Saves the account (private) and the public Revivor profile. Safe to call again after edits. */
 export async function saveRevivorProfile(input: RevivorProfileInput): Promise<void> {

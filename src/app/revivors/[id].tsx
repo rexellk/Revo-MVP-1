@@ -16,10 +16,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { track } from '../../analytics';
 import { StickyFooter } from '../../components/layout';
 import { ActionSheet } from '../../components/sheet';
+import { TrackRecordStats, useTrackRecord } from '../../components/proof';
 import { CredentialRow, MakeTags, NewBadge, ReviewItem, VerifiedBadge, WorkPhotoTile } from '../../components/trust';
 import { Avatar, Banner, Body, Button, Card, Divider, Icon, Label, NavyGradient, Row } from '../../components/ui';
 import { DRIVER, SERVICES } from '../../data/mock';
-import { credentialRecord, CREDENTIALS, fmtLongDate, isVerified, priceText, ratingOf, useStore, type Credential } from '../../store';
+import { credentialRecord, CREDENTIALS, fmtLongDate, isVerified, ME_ID, priceText, ratingOf, useStore, type Credential } from '../../store';
 import { colors, fonts, radius, space } from '../../theme';
 
 type Section = 'credentials' | 'intro' | 'about' | 'photos' | 'services' | 'reviews';
@@ -34,6 +35,8 @@ export default function TrustProfile() {
   const [videoOpen, setVideoOpen] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [reported, setReported] = useState(false);
+  // Me: my own account. Sample profiles: the seeded account with the same name (DEMO).
+  const record = useTrackRecord(id === ME_ID ? { me: true } : { name: r?.name });
 
   // Scroll-depth tracking. Only touched in event handlers, never during render.
   const tracker = useRef({ y: {} as Partial<Record<Section, number>>, bodyY: 0, seen: new Set<Section>() });
@@ -114,13 +117,19 @@ export default function TrustProfile() {
             <Text style={styles.name}>{r.name.toUpperCase()}</Text>
             <Text style={styles.sub}>
               Revivor · {r.area}
-              {r.distanceMiles ? ` · ${r.distanceMiles.toFixed(1)} mi away` : ''}
+              {r.distanceMiles ? ` · ${r.distanceMiles.toFixed(1)} mi away` : ''} · {r.yearsExperience} yrs
             </Text>
             <Row gap={6}>
               <VerifiedBadge verified={verified} onNavy />
-              {r.confirmedJobs === 0 ? <NewBadge /> : null}
+              {(record ? record.jobsCompleted : r.confirmedJobs) === 0 ? <NewBadge /> : null}
             </Row>
           </View>
+          {record ? (
+            <View style={styles.stats}>
+              <TrackRecordStats record={record} onNavy />
+              {record.suspended ? <Text style={[styles.statSmall, { marginTop: 12, color: colors.cream }]}>Suspended from REVO after 3 unresolved reports</Text> : null}
+            </View>
+          ) : (
           <Row style={styles.stats} gap={0}>
             <Stat big={count ? avg.toFixed(1) : 'New'} small={count ? `${count} verified review${count === 1 ? '' : 's'}` : 'No reviews yet'} icon="star" />
             <View style={styles.statDivider} />
@@ -128,6 +137,7 @@ export default function TrustProfile() {
             <View style={styles.statDivider} />
             <Stat big={`${r.yearsExperience} yrs`} small="Experience" icon="wrench" />
           </Row>
+          )}
         </NavyGradient>
 
         <View style={styles.body} onLayout={(e) => {

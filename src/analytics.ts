@@ -18,7 +18,21 @@ export type TrackEvent =
   | 'user_reported'
   | 'user_blocked'
   | 'revivor_onboarding_submitted'
-  | 'listing_created';
+  | 'listing_created'
+  | 'request_posted'
+  | 'request_cancelled'
+  | 'request_accepted'
+  | 'job_signed_off'
+  | 'job_photo_added'
+  | 'job_started'
+  | 'job_finished'
+  | 'job_rated'
+  | 'problem_reported'
+  | 'report_responded'
+  | 'report_confirmed'
+  | 'payment_hold_started'
+  | 'job_confirmed_paid'
+  | 'job_cancelled';
 
 export const eventLog: { event: TrackEvent; props?: Record<string, unknown>; at: string }[] = [];
 

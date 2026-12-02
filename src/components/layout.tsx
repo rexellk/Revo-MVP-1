@@ -101,6 +101,7 @@ export function SwitchPill() {
 
 const TAB_META: Record<string, { label: string; icon: IconName; iconOn: IconName }> = {
   index: { label: 'Home', icon: 'home-outline', iconOn: 'home' },
+  board: { label: 'Board', icon: 'clipboard-list-outline', iconOn: 'clipboard-list' },
   messages: { label: 'Messages', icon: 'message-outline', iconOn: 'message' },
   jobs: { label: 'Jobs', icon: 'wrench-outline', iconOn: 'wrench' },
   profile: { label: 'Profile', icon: 'account-outline', iconOn: 'account' },
