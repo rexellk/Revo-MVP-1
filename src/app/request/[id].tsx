@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { track } from '../../analytics';
 import { ErrorCard, Missing, Skeleton, StickyFooter, TopBar } from '../../components/layout';
@@ -7,6 +7,8 @@ import { FastForward, PreexistingList, ProofPhotos, ReportThread, SignOffCard, T
 import { canConfirm, needsCard, PaymentCard } from '../../components/payment';
 import { carText, WindowLines } from '../../components/requests';
 import { Avatar, Button, Card, Icon, Label, NavyCard, Row } from '../../components/ui';
+import { JobSteps } from '../../components/status';
+import { Success, type SuccessMessage } from '../../components/success';
 import { SERVICES } from '../../data/mock';
 import type { JobPayment, JobRequest } from '../../data/types';
 import { confirmAsk, errText, notify, toast } from '../../lib/notify';
@@ -22,13 +24,24 @@ const POLL_MS = 6000;
 /** DEMO ONLY: if no real Revivor accepts within this time, a seeded Revivor accepts (database function). */
 const DEMO_ACCEPT_MS = 6000;
 
+/** How long to wait for Stripe to report the card after the driver comes back. */
+const CHECK_MS = 1500;
+const CHECK_LIMIT_MS = 20000;
+/** Jobs whose card already got its checkmark, so it never plays twice. */
+const celebrated = new Set<string>();
+
 /** Driver: one job, from "Waiting for a mechanic" to "Job done" with photo proof and problem reports. */
 export default function RequestStatus() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, payment: returnFlag } = useLocalSearchParams<{ id: string; payment?: string }>();
   const revivors = useStore((s) => s.revivors);
   const [req, setReq] = useState<JobRequest | null>(null);
   const [proof, setProof] = useState<JobProof>({ photos: [], report: null });
   const [payment, setPayment] = useState<JobPayment | null>(null);
+  const [success, setSuccess] = useState<SuccessMessage | null>(null);
+  const [gaveUp, setGaveUp] = useState(false);
+  const lastStatus = useRef<JobPayment['status'] | null>(null);
+  // Stripe sends the driver back with ?payment=done.
+  const returned = returnFlag === 'done';
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,21 +57,40 @@ export default function RequestStatus() {
         const [p, pay] = await Promise.all([fetchJobProof(id), fetchPayment(id)]);
         setProof(p);
         // Back from Stripe Checkout (or still on it): ask the server whether the card is held yet.
-        setPayment(pay?.status === 'pending' ? ((await syncPayment(id).catch(() => null)) ?? pay) : pay);
+        const now = pay?.status === 'pending' ? ((await syncPayment(id).catch(() => null)) ?? pay) : pay;
+        setPayment(now);
+        if (now?.status === 'held' && !celebrated.has(id) && (returned || lastStatus.current === 'pending')) {
+          celebrated.add(id);
+          setSuccess({ title: 'You’re all set', body: `${fmtMoney(now.amountCents)} is held until you confirm the job.` });
+        }
+        // Done with the flag: a refresh shouldn't look like another return from Stripe.
+        if (returned && now && now.status !== 'pending') router.setParams({ payment: undefined });
+        lastStatus.current = now?.status ?? null;
       }
     } catch (e) {
       setError(errText(e));
     }
-  }, [id]);
+  }, [id, returned]);
 
+  const checking = returned && !gaveUp && (!payment || payment.status === 'pending');
   const waiting = req?.status === 'open';
   useFocusEffect(
     useCallback(() => {
       load();
-      const t = setInterval(load, waiting ? POLL_WAITING_MS : POLL_MS);
+      const t = setInterval(load, checking ? CHECK_MS : waiting ? POLL_WAITING_MS : POLL_MS);
       return () => clearInterval(t);
-    }, [load, waiting]),
+    }, [load, waiting, checking]),
   );
+
+  // Don't wait on Stripe forever: bring the button back so the driver can try again.
+  useEffect(() => {
+    if (!checking) return;
+    const t = setTimeout(() => {
+      setGaveUp(true);
+      notify('We couldn’t confirm your card yet', 'Try again in a moment.');
+    }, CHECK_LIMIT_MS);
+    return () => clearTimeout(t);
+  }, [checking]);
 
   // DEMO ONLY: a seeded Revivor accepts if nobody real has.
   const openSince = req?.status === 'open' ? req.createdAt : null;
@@ -124,17 +156,25 @@ export default function RequestStatus() {
       'Couldn’t cancel',
     );
   };
-  const addCard = () => run('hold', () => holdPayment(req.id).then(() => track('payment_hold_started')), 'Couldn’t open the card screen');
-  const confirm = () =>
+  const addCard = () => {
+    // Start clean, so an earlier return from Stripe doesn't count for this try.
+    setGaveUp(false);
+    if (returned) router.setParams({ payment: undefined });
+    run('hold', () => holdPayment(req.id).then(() => track('payment_hold_started')), 'Couldn’t open the card screen');
+  };
+  const confirm = async () => {
+    const price = fmtMoney(payment?.amountCents ?? 0);
+    if (!(await confirmAsk(`Pay ${first} ${price}?`, 'Confirm only if the job is done. You can’t undo this.', `Pay ${price}`, 'Not yet'))) return;
     run(
       'confirm',
       async () => {
         await confirmJobPayment(req.id);
         track('job_confirmed_paid');
-        toast(`You’re all set. ${first} has been paid.`);
+        setSuccess({ title: `Paid to ${first}`, body: 'Thanks for confirming the job.' });
       },
       'Payment didn’t go through',
     );
+  };
   const time =
     req.status === 'accepted' && req.acceptedWindow
       ? `Arrives ${fmtWindow(req.acceptedWindow)}`
@@ -182,7 +222,8 @@ export default function RequestStatus() {
           </Pressable>
         )}
 
-        {!waiting ? <PaymentCard job={req} payment={payment} role="driver" /> : null}
+        <JobSteps job={req} payment={payment} />
+        {!waiting ? <PaymentCard job={req} payment={payment} role="driver" checking={checking} /> : null}
         {req.status === 'accepted' ? <SignOffCard job={req} onSaved={load} /> : null}
 
         {req.status === 'in_progress' && photos.length ? (
@@ -257,7 +298,7 @@ export default function RequestStatus() {
           <Text style={styles.fairText}>How REVO keeps it fair</Text>
         </Pressable>
       </ScrollView>
-      {needsCard(req, payment) && req.priceCents ? (
+      {!checking && needsCard(req, payment) && req.priceCents ? (
         <StickyFooter>
           <Button title={`Add card to hold ${fmtMoney(req.priceCents)}`} loading={busy === 'hold'} disabled={!!busy} onPress={addCard} />
         </StickyFooter>
@@ -266,6 +307,7 @@ export default function RequestStatus() {
           <Button title="Confirm job" loading={busy === 'confirm'} disabled={!!busy} onPress={confirm} />
         </StickyFooter>
       ) : null}
+      {success ? <Success key={success.title} message={success} onDone={() => setSuccess(null)} /> : null}
     </KeyboardAvoidingView>
   );
 }

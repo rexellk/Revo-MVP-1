@@ -8,6 +8,7 @@ import { fetchTrackRecords, fmtStamp, reasonLabel, signOff, SLOT_META, slotHint,
 import { colors, fonts, radius, space } from '../theme';
 import { pickMedia, showPhotoSourceSheetIOS, type PhotoSource } from './onboarding';
 import { ActionSheet } from './sheet';
+import { reportStatus, StatusPill } from './status';
 import { Button, Card, Field, Icon, Label, Row, type IconName } from './ui';
 
 // ---------- track record ----------
@@ -299,26 +300,8 @@ export function usePhotoPicker() {
 
 // ---------- reports ----------
 
-const STATUS_TEXT: Record<JobReport['status'], { label: string; tone: 'brick' | 'cream' | 'navy' }> = {
-  reported: { label: 'Waiting for a reply', tone: 'cream' },
-  responded: { label: 'Replied', tone: 'cream' },
-  fixed: { label: 'Fixed', tone: 'navy' },
-  unresolved: { label: 'Not resolved', tone: 'brick' },
-};
-
 const outcomeText = (o: NonNullable<JobReport['outcome']>, who: string) =>
   o === 'declined' ? `${who} declined to fix it.` : o === 'no_response' ? `${who} didn’t respond within 48 hours.` : 'The driver says it still isn’t fixed.';
-
-export function ReportStatusPill({ status }: { status: JobReport['status'] }) {
-  const s = STATUS_TEXT[status];
-  const bg = s.tone === 'brick' ? colors.brick : s.tone === 'navy' ? colors.ink : colors.creamDeep;
-  const fg = s.tone === 'cream' ? colors.ink : colors.cream;
-  return (
-    <View style={[styles.pill, { backgroundColor: bg }]}>
-      <Text style={[styles.pillText, { color: fg }]}>{s.label}</Text>
-    </View>
-  );
-}
 
 /** The report, the mechanic's response, and where it stands. Actions go in `children`. */
 export function ReportThread({
@@ -343,7 +326,7 @@ export function ReportThread({
     <Card style={{ gap: 12 }}>
       <Row style={{ justifyContent: 'space-between' }}>
         <Label>Problem report</Label>
-        <ReportStatusPill status={report.status} />
+        <StatusPill {...reportStatus(report.status)} />
       </Row>
       <View style={{ gap: 6 }}>
         <Text style={styles.title}>{reasonLabel(report.reason)}</Text>
@@ -415,7 +398,5 @@ const styles = StyleSheet.create({
   tileEmpty: { alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.line },
   tileLabel: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.ink },
   tileTime: { fontFamily: fonts.medium, fontSize: 11, color: colors.muted },
-  pill: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5, justifyContent: 'center' },
-  pillText: { fontFamily: fonts.bold, fontSize: 12.5 },
   response: { backgroundColor: colors.surface, borderRadius: radius.md, padding: space.md, gap: 6 },
 });

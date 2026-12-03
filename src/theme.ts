@@ -18,7 +18,10 @@ export const colors = {
   mutedOnNavy: 'rgba(255,252,215,0.72)',
   line: 'rgba(14,15,57,0.10)',
   lineOnNavy: 'rgba(255,252,215,0.18)',
-  success: '#2F7D4F', // "online" dot only
+  success: '#2F7D4F', // finished and paid
+  heldSoft: '#D5DEFA', // money held
+  workingSoft: '#F7D9A0', // work happening now
+  endedSoft: '#E6E6EA', // cancelled, released
   overlay: 'rgba(16,27,59,0.55)',
 } as const;
 

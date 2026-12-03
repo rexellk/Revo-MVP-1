@@ -4,8 +4,9 @@ import type { JobPayment, JobReport, JobRequest, TimeWindow } from '../data/type
 import { fmtMoney } from '../lib/payments';
 import { fmtAgo, fmtWindow } from '../lib/requests';
 import { fmtStamp } from '../lib/trust';
-import { colors, fonts, radius } from '../theme';
+import { colors, fonts } from '../theme';
 import { preexistingSummary } from './proof';
+import { payStatus, reportStatus, StatusPill, type StatusKind } from './status';
 import { Avatar, Button, Card, Icon, Row } from './ui';
 
 // These tags group several brands ("German" = VW, Audi, BMW...), so the model alone reads better.
@@ -30,27 +31,24 @@ export function WindowLines({ windows }: { windows: TimeWindow[] }) {
   );
 }
 
-/** The one thing a driver needs to know about a job right now. `todo` = waiting on the driver. */
-function driverStatus(r: JobRequest, payment?: JobPayment, report?: JobReport): { text: string; todo?: boolean } {
+type Status = { kind: StatusKind; text: string };
+
+/** The one thing a driver needs to know about a job right now. */
+function driverStatus(r: JobRequest, payment?: JobPayment, report?: JobReport): Status {
   const first = firstName(r.acceptedName);
-  if (r.status === 'open') return { text: 'Finding a mechanic' };
-  if (r.status === 'cancelled') return { text: payment?.status === 'released' ? 'Released' : 'Cancelled' };
-  if (r.status === 'in_progress') return { text: `${first} is working on it` };
-  if (r.status === 'accepted') {
-    if (payment?.status === 'held') return { text: 'Payment held' };
-    return { text: 'Add your card', todo: true };
-  }
-  if (payment?.status === 'held') return { text: 'Confirm the job', todo: true };
-  if (report?.status === 'responded') return { text: `${first} replied`, todo: true };
-  if (report?.status === 'reported') return { text: `Waiting for ${first}` };
-  if (report?.status === 'unresolved') return { text: 'Not resolved' };
-  if (report?.status === 'fixed') return { text: 'Fixed' };
-  return payment?.status === 'paid' ? { text: 'Paid' } : { text: 'Done' };
+  if (r.status === 'open') return { kind: 'finding', text: 'Finding a mechanic' };
+  if (r.status === 'cancelled') return { kind: 'ended', text: payment?.status === 'released' ? 'Released' : 'Cancelled' };
+  if (r.status === 'in_progress') return { kind: 'working', text: `${first} is working on it` };
+  if (r.status === 'accepted') return payment?.status === 'held' ? payStatus('held') : { kind: 'todo', text: 'Add your card' };
+  if (payment?.status === 'held') return { kind: 'todo', text: 'Confirm the job' };
+  if (report?.status === 'responded') return { kind: 'todo', text: `${first} replied` };
+  if (report) return report.status === 'reported' ? { kind: 'waiting', text: `Waiting for ${first}` } : reportStatus(report.status);
+  return payment?.status === 'paid' ? payStatus('paid') : { kind: 'good', text: 'Done' };
 }
 
 /** Still happening, or waiting on the driver. Everything else is past. */
 export const isActive = (r: JobRequest, payment?: JobPayment, report?: JobReport) =>
-  ['open', 'accepted', 'in_progress'].includes(r.status) || !!driverStatus(r, payment, report).todo;
+  ['open', 'accepted', 'in_progress'].includes(r.status) || driverStatus(r, payment, report).kind === 'todo';
 
 /** Driver: one job. Active jobs are navy, past ones are white. */
 export function RequestCard({ r, report, payment, onPress }: { r: JobRequest; report?: JobReport; payment?: JobPayment; onPress: () => void }) {
@@ -77,9 +75,7 @@ export function RequestCard({ r, report, payment, onPress }: { r: JobRequest; re
         </View>
         <Icon name="chevron-right" size={22} color={sub} />
       </Row>
-      <View style={[styles.pill, st.todo ? { backgroundColor: colors.brick } : { backgroundColor: on ? colors.cream : colors.creamDeep }]}>
-        <Text style={[styles.pillText, st.todo && styles.cream]}>{st.text}</Text>
-      </View>
+      <StatusPill {...st} />
     </Card>
   );
 }
@@ -110,7 +106,7 @@ export function BoardCard({ r, specialty, pay, onAccept }: { r: JobRequest; spec
 /** Mechanic: an accepted or started job. */
 export function AcceptedRow({ r, payment, onPress }: { r: JobRequest; payment?: JobPayment; onPress: () => void }) {
   const held = payment?.status === 'held' || !r.driverId;
-  const next = r.status === 'in_progress' ? 'Finish job' : held ? 'Payment held' : 'Card needed';
+  const next: Status = r.status === 'in_progress' ? { kind: 'working', text: 'Working' } : held ? { kind: 'todo', text: 'Ready to start' } : payStatus('pending');
   return (
     <Card onPress={onPress} style={[{ gap: 12 }, styles.navy]}>
       <Row gap={12}>
@@ -129,31 +125,27 @@ export function AcceptedRow({ r, payment, onPress }: { r: JobRequest; payment?: 
         </View>
         <Icon name="chevron-right" size={22} color={colors.mutedOnNavy} />
       </Row>
-      <View style={[styles.pill, { backgroundColor: colors.cream }]}>
-        <Text style={styles.pillText}>{next}</Text>
-      </View>
+      <StatusPill {...next} />
     </Card>
   );
 }
 
 /** Mechanic: a finished or cancelled job. */
 export function DoneRow({ r, report, payment, onPress }: { r: JobRequest; report?: JobReport; payment?: JobPayment; onPress: () => void }) {
-  const todo = report?.status === 'reported';
-  const text = todo
-    ? `Reply by ${fmtStamp(report.respondBy)}`
-    : report?.status === 'responded'
-      ? 'Waiting for the driver'
-      : report?.status === 'unresolved'
-        ? 'Not resolved'
-        : report?.status === 'fixed'
-          ? 'Fixed'
+  const st: Status =
+    report?.status === 'reported'
+      ? { kind: 'todo', text: `Reply by ${fmtStamp(report.respondBy)}` }
+      : report?.status === 'responded'
+        ? { kind: 'waiting', text: 'Waiting for the driver' }
+        : report
+          ? reportStatus(report.status)
           : r.status === 'cancelled'
-            ? 'Released'
-            : payment?.status === 'paid'
-              ? 'Paid'
-              : payment?.status === 'held'
-                ? 'Payment held'
-                : 'Done';
+            ? payStatus('released')
+            : payment?.status === 'held'
+              ? { kind: 'waiting', text: 'Waiting for the driver to pay' }
+              : payment?.status === 'paid'
+                ? payStatus('paid')
+                : { kind: 'good', text: 'Done' };
   return (
     <Card onPress={onPress} style={{ gap: 10 }}>
       <Row gap={12}>
@@ -170,9 +162,7 @@ export function DoneRow({ r, report, payment, onPress }: { r: JobRequest; report
         </View>
         <Icon name="chevron-right" size={22} color={colors.muted} />
       </Row>
-      <View style={[styles.pill, { backgroundColor: todo ? colors.brick : colors.creamDeep }]}>
-        <Text style={[styles.pillText, todo && styles.cream]}>{text}</Text>
-      </View>
+      <StatusPill {...st} />
     </Card>
   );
 }
@@ -186,6 +176,4 @@ const styles = StyleSheet.create({
   window: { fontFamily: fonts.semibold, fontSize: 14, color: colors.ink },
   price: { fontFamily: fonts.extrabold, fontSize: 22, color: colors.ink },
   match: { borderWidth: 2, borderColor: colors.brick },
-  pill: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 5 },
-  pillText: { fontFamily: fonts.bold, fontSize: 13, color: colors.ink },
 });

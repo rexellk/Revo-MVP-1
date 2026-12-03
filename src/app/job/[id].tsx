@@ -5,6 +5,7 @@ import { track } from '../../analytics';
 import { ErrorCard, Missing, Skeleton, StickyFooter, TopBar } from '../../components/layout';
 import { FastForward, PreexistingList, ProofPhotos, ReportThread, usePhotoPicker } from '../../components/proof';
 import { PaymentCard } from '../../components/payment';
+import { JobSteps } from '../../components/status';
 import { carText } from '../../components/requests';
 import { Button, Card, Divider, Field, Icon, Label, Row, Stars } from '../../components/ui';
 import { SERVICES } from '../../data/mock';
@@ -153,6 +154,7 @@ export default function MechanicJob() {
           {job.completedAt ? <Text style={styles.fine}>Finished {fmtStamp(job.completedAt)}</Text> : null}
         </Card>
 
+        {job.driverId ? <JobSteps job={job} payment={payment} /> : null}
         <PaymentCard job={job} payment={payment} role="mechanic" />
 
         {report ? (
