@@ -1,17 +1,19 @@
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, Linking } from 'react-native';
 import { track } from '../../analytics';
 import { ErrorCard, Missing, Skeleton, StickyFooter, TopBar } from '../../components/layout';
 import { FastForward, PreexistingList, ProofPhotos, ReportThread, usePhotoPicker } from '../../components/proof';
 import { PaymentCard } from '../../components/payment';
 import { JobSteps } from '../../components/status';
+import { PinMap } from '../../components/PinMap';
 import { carText } from '../../components/requests';
 import { Button, Card, Divider, Field, Icon, Label, Row, Stars } from '../../components/ui';
 import { SERVICES } from '../../data/mock';
 import type { JobPayment, JobPhoto, JobRequest } from '../../data/types';
 import { confirmAsk, errText, notify, toast } from '../../lib/notify';
 import { goBack } from '../../lib/nav';
+import { mapsUrl } from '../../lib/geo';
 import { fetchPayment } from '../../lib/payments';
 import { fetchRequest, fmtWindow } from '../../lib/requests';
 import {
@@ -141,10 +143,16 @@ export default function MechanicJob() {
           <Row gap={8}>
             <Icon name="map-marker-outline" size={16} color={colors.muted} />
             <Text style={styles.body}>
-              {job.location}
+              {job.address ?? job.location}
               {job.locationNote ? ` · ${job.locationNote}` : ''}
             </Text>
           </Row>
+          {job.lat != null && job.lng != null && job.status !== 'completed' ? (
+            <>
+              <PinMap pin={{ lat: job.lat, lng: job.lng }} height={160} />
+              <Button title="Get directions" variant="outline" small onPress={() => Linking.openURL(mapsUrl({ lat: job.lat!, lng: job.lng! }))} />
+            </>
+          ) : null}
           {job.status === 'accepted' && job.acceptedWindow ? (
             <Row gap={8}>
               <Icon name="clock-outline" size={16} color={colors.muted} />

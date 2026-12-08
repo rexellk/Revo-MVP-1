@@ -116,7 +116,7 @@ export function AcceptedRow({ r, payment, onPress }: { r: JobRequest; payment?: 
             {SERVICES[r.service].name} · {carText(r)}
           </Text>
           <Text style={[styles.fine, { color: colors.mutedOnNavy }]}>
-            {r.driverName} · {r.location}
+            {r.driverName} · {r.address ?? r.location}
           </Text>
           <Text style={[styles.window, styles.cream]}>
             {r.status === 'in_progress' && r.startedAt ? `Started ${fmtStamp(r.startedAt)}` : r.acceptedWindow ? `Arrive ${fmtWindow(r.acceptedWindow)}` : ''}

@@ -114,6 +114,10 @@ export interface JobRequest {
   service: ServiceId;
   location: string;
   locationNote: string | null;
+  /** Exact spot from the map pin. Null on sample jobs. */
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
   distanceMiles: number | null;
   windows: TimeWindow[];
   status: JobRequestStatus;
