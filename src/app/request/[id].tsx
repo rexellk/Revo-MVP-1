@@ -284,7 +284,7 @@ export default function RequestStatus() {
           <Text style={styles.title}>{carText(req)}
             {req.carPlate ? ` · ${req.carPlate}` : ''}</Text>
           <Text style={styles.fine}>
-            {req.location}
+            {req.address ?? req.location}
             {req.locationNote ? ` · ${req.locationNote}` : ''}
           </Text>
           {waiting ? <WindowLines windows={req.windows} /> : null}

@@ -14,6 +14,9 @@ export interface NewJobRequest {
   service: ServiceId;
   location: string;
   locationNote: string | null;
+  address: string;
+  lat: number;
+  lng: number;
   distanceMiles: number;
   windows: TimeWindow[];
 }
@@ -43,6 +46,9 @@ type Row = {
   service: ServiceId;
   location: string;
   location_note: string | null;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
   distance_miles: number | string | null;
   windows: TimeWindow[];
   status: JobRequest['status'];
@@ -81,6 +87,9 @@ async function toRequests(rows: Row[]): Promise<JobRequest[]> {
     service: r.service,
     location: r.location,
     locationNote: r.location_note,
+    address: r.address,
+    lat: r.lat,
+    lng: r.lng,
     distanceMiles: r.distance_miles == null ? null : Number(r.distance_miles),
     windows: r.windows,
     status: r.status,
@@ -150,6 +159,9 @@ export async function postRequest(input: NewJobRequest): Promise<string> {
     service: input.service,
     location: input.location,
     location_note: input.locationNote,
+    address: input.address,
+    lat: input.lat,
+    lng: input.lng,
     distance_miles: input.distanceMiles,
     windows: input.windows,
   }).select('id').single();

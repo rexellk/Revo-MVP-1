@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { track } from '../../analytics';
 import { StickyFooter, ToastHost, TopBar } from '../../components/layout';
+import { LocationPicker } from '../../components/LocationPicker';
 import { Button, Chip, Field, Icon, Label, Row } from '../../components/ui';
-import { AREAS, DRIVER, MAKES, MAKE_ORDER, SERVICES, SERVICE_ORDER } from '../../data/mock';
+import { DRIVER, MAKES, MAKE_ORDER, SERVICES, SERVICE_ORDER } from '../../data/mock';
 import type { MakeId, ServiceId, TimeWindow } from '../../data/types';
+import { ANN_ARBOR, milesBetween, type Place } from '../../lib/geo';
 import { fetchMyName, shortName } from '../../lib/me';
 import { errText, notify } from '../../lib/notify';
 import { postRequest } from '../../lib/requests';
@@ -58,14 +60,14 @@ export default function PostJob() {
   const [plate, setPlate] = useState(DRIVER.plate);
   const [editCar, setEditCar] = useState(false);
   const [service, setService] = useState<ServiceId | null>(null);
-  const [area, setArea] = useState<string | null>(null);
+  const [place, setPlace] = useState<Place | null>(null);
   const [note, setNote] = useState('');
   const [windows, setWindows] = useState<TimeWindow[]>(() => [days[0].slots[0].window]);
   const [posting, setPosting] = useState(false);
 
   const yearNum = Number(year);
   const yearOk = /^\d{4}$/.test(year) && yearNum >= 1980 && yearNum <= new Date().getFullYear() + 1;
-  const missing = !service ? 'Choose a service' : !area ? 'Choose where your car is' : !windows.length ? 'Choose a time' : !model.trim() || !yearOk ? 'Check your car details' : null;
+  const missing = !service ? 'Choose a service' : !place ? 'Set where your car is' : !windows.length ? 'Choose a time' : !model.trim() || !yearOk ? 'Check your car details' : null;
 
   const toggle = (w: TimeWindow) => {
     if (windows.some((x) => x.start === w.start)) setWindows(windows.filter((x) => x.start !== w.start));
@@ -74,7 +76,7 @@ export default function PostJob() {
   };
 
   const post = async () => {
-    if (missing || !service || !area || posting) return;
+    if (missing || !service || !place || posting) return;
     setPosting(true);
     try {
       const id = await postRequest({
@@ -84,9 +86,12 @@ export default function PostJob() {
         carYear: yearNum,
         carPlate: plate.trim() || null,
         service,
-        location: area,
+        location: place.area,
         locationNote: note.trim() || null,
-        distanceMiles: AREAS.find((a) => a.label === area)?.miles ?? 2,
+        address: place.address,
+        lat: place.lat,
+        lng: place.lng,
+        distanceMiles: Math.max(0.1, Math.round(milesBetween(place, ANN_ARBOR) * 10) / 10),
         windows,
       });
       track('request_posted', { service, windows: windows.length });
@@ -144,12 +149,8 @@ export default function PostJob() {
         </Section>
 
         <Section label="Where is it?">
-          <View style={styles.wrap}>
-            {AREAS.map((a) => (
-              <Chip key={a.label} label={a.label.replace(/,? Ann Arbor/, '')} selected={area === a.label} onPress={() => setArea(a.label)} />
-            ))}
-          </View>
-          <Field placeholder="Address or parking spot (optional)" value={note} onChangeText={setNote} />
+          <LocationPicker value={place} onChange={setPlace} />
+          <Field placeholder="Parking spot or details (optional)" value={note} onChangeText={setNote} />
         </Section>
 
         <Section label="When is it free? Pick any that work.">
