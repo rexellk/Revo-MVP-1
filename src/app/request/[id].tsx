@@ -281,7 +281,8 @@ export default function RequestStatus() {
         ) : null}
 
         <Card style={{ gap: 10 }}>
-          <Text style={styles.title}>{carText(req)}</Text>
+          <Text style={styles.title}>{carText(req)}
+            {req.carPlate ? ` · ${req.carPlate}` : ''}</Text>
           <Text style={styles.fine}>
             {req.location}
             {req.locationNote ? ` · ${req.locationNote}` : ''}

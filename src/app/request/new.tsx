@@ -55,6 +55,7 @@ export default function PostJob() {
   const [make, setMake] = useState<MakeId>(DRIVER.make);
   const [model, setModel] = useState(DRIVER.model);
   const [year, setYear] = useState(String(DRIVER.year));
+  const [plate, setPlate] = useState(DRIVER.plate);
   const [editCar, setEditCar] = useState(false);
   const [service, setService] = useState<ServiceId | null>(null);
   const [area, setArea] = useState<string | null>(null);
@@ -81,6 +82,7 @@ export default function PostJob() {
         carMake: make,
         carModel: model.trim(),
         carYear: yearNum,
+        carPlate: plate.trim() || null,
         service,
         location: area,
         locationNote: note.trim() || null,
@@ -103,6 +105,7 @@ export default function PostJob() {
           <Icon name="car-outline" size={24} />
           <Text style={styles.car}>
             {year} {MAKES[make].short} {model}
+            {plate.trim() ? <Text style={styles.plate}>  {plate.trim()}</Text> : null}
           </Text>
           <Pressable onPress={() => setEditCar(!editCar)} hitSlop={16} accessibilityRole="button">
             <Text style={styles.link}>{editCar ? 'Done' : 'Change'}</Text>
@@ -119,6 +122,16 @@ export default function PostJob() {
               <Field label="Model" placeholder="Civic" value={model} onChangeText={setModel} style={{ flex: 2 }} />
               <Field label="Year" placeholder="2017" keyboardType="number-pad" maxLength={4} value={year} onChangeText={(t) => setYear(t.replace(/\D/g, ''))} style={{ flex: 1 }} />
             </Row>
+            <Field
+              label="License plate (optional)"
+              placeholder="ABC 1234"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={10}
+              value={plate}
+              onChangeText={(t) => setPlate(t.toUpperCase().replace(/[^A-Z0-9 -]/g, ''))}
+              hint="Helps your mechanic find the right car."
+            />
           </View>
         ) : null}
 
@@ -173,5 +186,6 @@ const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   car: { flex: 1, fontFamily: fonts.bold, fontSize: 17, color: colors.ink },
   link: { fontFamily: fonts.bold, fontSize: 15, color: colors.brick },
+  plate: { fontFamily: fonts.semibold, fontSize: 15, color: colors.muted },
   day: { fontFamily: fonts.medium, fontSize: 14, color: colors.muted },
 });

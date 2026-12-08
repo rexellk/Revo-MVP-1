@@ -109,6 +109,8 @@ export interface JobRequest {
   carMake: MakeId;
   carModel: string;
   carYear: number;
+  /** License plate, e.g. "EVZ 4821". Optional. */
+  carPlate: string | null;
   service: ServiceId;
   location: string;
   locationNote: string | null;

@@ -10,6 +10,7 @@ export interface NewJobRequest {
   carMake: MakeId;
   carModel: string;
   carYear: number;
+  carPlate: string | null;
   service: ServiceId;
   location: string;
   locationNote: string | null;
@@ -38,6 +39,7 @@ type Row = {
   car_make: MakeId;
   car_model: string;
   car_year: number;
+  car_plate: string | null;
   service: ServiceId;
   location: string;
   location_note: string | null;
@@ -75,6 +77,7 @@ async function toRequests(rows: Row[]): Promise<JobRequest[]> {
     carMake: r.car_make,
     carModel: r.car_model,
     carYear: r.car_year,
+    carPlate: r.car_plate,
     service: r.service,
     location: r.location,
     locationNote: r.location_note,
@@ -143,6 +146,7 @@ export async function postRequest(input: NewJobRequest): Promise<string> {
     car_make: input.carMake,
     car_model: input.carModel,
     car_year: input.carYear,
+    car_plate: input.carPlate,
     service: input.service,
     location: input.location,
     location_note: input.locationNote,

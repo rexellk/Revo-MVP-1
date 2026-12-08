@@ -132,7 +132,8 @@ export default function MechanicJob() {
           <Row gap={10}>
             <Icon name={s.icon as never} size={24} color={colors.brick} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.title}>{carText(job)}</Text>
+              <Text style={styles.title}>{carText(job)}
+                {job.carPlate ? ` · ${job.carPlate}` : ''}</Text>
               <Text style={styles.fine}>{job.driverName}</Text>
             </View>
           </Row>

@@ -53,6 +53,7 @@ export const DRIVER = {
   make: 'honda' as MakeId,
   model: 'Civic',
   year: 2017,
+  plate: 'EVZ 4821',
   city: 'Ann Arbor, MI',
 };
 

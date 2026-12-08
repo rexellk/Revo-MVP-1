@@ -10,7 +10,7 @@
 --   Sammy L. has 0 unresolved and 1 fixed (fixed reports don't count against anyone).
 --
 -- Part 1 below creates the jobs and reports. Part 2 attaches photos: first upload the images in
--- scratchpad seedphotos/ into job-photos/5eed0000-0000-4000-8000-000000000001/seed-<name>.jpg while
+-- demo-photos/ into job-photos/5eed0000-0000-4000-8000-000000000001/seed2-<name>.jpg while
 -- signed in as Sammy (the storage policy only lets the job's mechanic or driver upload there).
 -- Seed jobs use fixed ids, so re-running skips anything that already exists.
 -- To reset: delete from public.job_requests where id::text like '5eed0000-%';
@@ -93,12 +93,12 @@ on conflict (id) do nothing;
 -- Every seed job points at the same 10 demo images in job 0001's folder. Readable by each job's
 -- driver and mechanic because the storage policy follows job_photos rows.
 insert into public.job_photos (job_id, report_id, kind, slot, path, uploaded_by, taken_at)
-select j.id, null, s.kind, s.slot, '5eed0000-0000-4000-8000-000000000001/seed-' || s.file || '.jpg', j.accepted_by,
+select j.id, null, s.kind, s.slot, '5eed0000-0000-4000-8000-000000000001/seed2-' || s.file || '.jpg', j.accepted_by,
   case when s.kind = 'before' then j.started_at - interval '3 minutes' else j.completed_at - interval '2 minutes' end
 from public.job_requests j
 cross join lateral (
   select * from (values
-    ('before', 'odometer', 'odometer'), ('before', 'dashboard', 'dashboard'),
+    ('before', 'odometer', 'odometer'), ('before', 'dashboard', 'diagnostic_scan'),
     ('after', 'dipstick', 'dipstick'), ('after', 'drain_plug', 'drain_plug'), ('after', 'oil_filter', 'oil_filter'),
     ('after', 'main_part', 'brake_pads'), ('after', 'main_part', 'main_part'), ('after', 'receipt', 'receipt')
   ) v(kind, slot, file)
@@ -109,12 +109,12 @@ where j.id::text like '5eed0000-%'
   and not exists (select 1 from public.job_photos p where p.job_id = j.id);
 
 insert into public.job_photos (job_id, report_id, kind, slot, path, uploaded_by, taken_at)
-select r.job_id, r.id, x.kind, 'photo', '5eed0000-0000-4000-8000-000000000001/seed-' || x.file || '.jpg',
+select r.job_id, r.id, x.kind, 'photo', '5eed0000-0000-4000-8000-000000000001/seed2-' || x.file || '.jpg',
   case when x.kind = 'report' then r.driver_id else r.revivor_id end,
   case when x.kind = 'report' then r.created_at else r.responded_at end
 from public.job_reports r
 join (values
   ('5eed0000-0000-4000-9000-000000000003', 'report', 'leak'),
-  ('5eed0000-0000-4000-9000-000000000002', 'response', 'squeal_fix')
+  ('5eed0000-0000-4000-9000-000000000002', 'response', 'brake_pads')
 ) x(report_id, kind, file) on x.report_id::uuid = r.id
 where not exists (select 1 from public.job_photos p where p.report_id = r.id);

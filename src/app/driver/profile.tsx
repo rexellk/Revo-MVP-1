@@ -32,7 +32,9 @@ export default function DriverProfile() {
           <Text style={styles.name}>{name ?? 'Your profile'}</Text>
           <Row gap={6}>
             <Icon name="car-outline" size={17} color={colors.muted} />
-            <Text style={styles.sub}>{DRIVER.vehicle}</Text>
+            <Text style={styles.sub}>
+              {DRIVER.vehicle} · {DRIVER.plate}
+            </Text>
           </Row>
         </View>
         <Card style={{ padding: 0 }}>
