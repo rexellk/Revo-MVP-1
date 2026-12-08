@@ -32,16 +32,20 @@
           "photosPermission": "REVO uses your photos so you can upload your ID, ASE certificates and photos of your work for verification.",
           "cameraPermission": "REVO uses your camera so you can photograph your ID, take a selfie and capture your ASE certificates for verification."
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-mark.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#101B3B",
+          "imageWidth": 200
+        }
       ]
     ],
     "scheme": "revo",
     "experiments": {
       "typedRoutes": true
-    },
-    "splash": {
-      "image": "./assets/splash-mark.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#101B3B"
     },
     "extra": {
       "router": {},

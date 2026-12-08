@@ -96,7 +96,7 @@ const TAB_META: Record<string, { label: string; icon: IconName; iconOn: IconName
 };
 
 /** Bottom bar matching the mockups: white, ink top rule, uppercase labels, brick active state. */
-export function TabBar({ state, navigation, badges, board }: BottomTabBarProps & { badges?: Record<string, number>; board?: boolean }) {
+export function TabBar({ state, emitter, navigateToTab, badges, board }: BottomTabBarProps & { badges?: Record<string, number>; board?: boolean }) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
@@ -112,8 +112,8 @@ export function TabBar({ state, navigation, badges, board }: BottomTabBarProps &
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
             onPress={() => {
-              const e = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-              if (!focused && !e.defaultPrevented) navigation.navigate(route.name);
+              const e = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+              if (!focused && !e.defaultPrevented) navigateToTab(route.key);
             }}
             style={styles.tab}
           >

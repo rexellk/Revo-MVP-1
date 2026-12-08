@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Missing } from '../../components/layout';
@@ -22,7 +22,7 @@ export default function Chat() {
   const block = useStore((s) => s.blockConversation);
   const report = useStore((s) => s.report);
   const insets = useSafeAreaInsets();
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [text, setText] = useState('');
   const [menu, setMenu] = useState<null | 'main' | 'report'>(null);
 
