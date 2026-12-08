@@ -14,7 +14,7 @@ import { fmtMoney } from '../../lib/payments';
 import { acceptRequest, ALREADY_TAKEN, fetchBoard, fmtWindow, overlaps } from '../../lib/requests';
 import { SUSPEND_AT } from '../../lib/trust';
 import { isVerified, ME_ID, useStore } from '../../store';
-import { colors, fonts, radius, space } from '../../theme';
+import { colors, fonts, PHONE_WIDTH, radius, space } from '../../theme';
 
 const POLL_MS = 10000;
 
@@ -209,7 +209,7 @@ function AcceptSheet({
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: colors.overlay },
-  sheet: { backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: space.xl, paddingTop: 10 },
+  sheet: { width: '100%', maxWidth: PHONE_WIDTH, alignSelf: 'center', backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: space.xl, paddingTop: 10 },
   grabber: { width: 44, height: 5, borderRadius: 3, backgroundColor: colors.line, alignSelf: 'center', marginBottom: space.lg },
   sheetTitle: { fontFamily: fonts.bold, fontSize: 20, color: colors.ink },
   sheetSub: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.muted, marginTop: 6 },

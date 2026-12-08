@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, fonts, radius, space } from '../theme';
+import { colors, fonts, PHONE_WIDTH, radius, space } from '../theme';
 import { Icon, type IconName } from './ui';
 
 export interface SheetOption {
@@ -66,7 +66,7 @@ export function ActionSheet({
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: colors.overlay },
-  sheet: { backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: space.lg, gap: space.md },
+  sheet: { width: '100%', maxWidth: PHONE_WIDTH, alignSelf: 'center', backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: space.lg, gap: space.md },
   title: { fontFamily: fonts.bold, fontSize: 17, color: colors.ink, textAlign: 'center', marginTop: 6 },
   message: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted, textAlign: 'center', lineHeight: 20 },
   group: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden' },

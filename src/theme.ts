@@ -38,6 +38,9 @@ export const fonts = {
   extrabold: 'Archivo_800ExtraBold',
 } as const;
 
+/** On a laptop the web app shows as a phone-width column (see app/_layout.tsx). */
+export const PHONE_WIDTH = 480;
+
 export const radius = { sm: 8, md: 12, lg: 16, xl: 22, pill: 999 } as const;
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28 } as const;
